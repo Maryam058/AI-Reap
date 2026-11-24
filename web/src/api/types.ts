@@ -164,6 +164,7 @@ export const ARTIFACT_TYPE_LABELS: Record<number, string> = {
   9: 'ImplementationTask',
   10: 'TestCase',
   11: 'BusinessObjective',
+  12: 'SuggestedRequirement',
 };
 
 export const ARTIFACT_TYPE_VALUES = {
@@ -179,6 +180,8 @@ export const ARTIFACT_TYPE_VALUES = {
   ImplementationTask: 9,
   TestCase: 10,
   BusinessObjective: 11,
+  // AI-suggested FR/NFR, kept apart from the requirements until a person accepts it (RequirementGeneration-v5).
+  SuggestedRequirement: 12,
 } as const;
 
 export const ARTIFACT_STATUS = {
@@ -339,8 +342,10 @@ export interface RelatedDocumentPassage {
   excerpt: string;
 }
 
-export interface FunctionalRequirementData extends RequirementEvidenceData {
+export interface FunctionalRequirementData extends RequirementEvidenceData, RequirementProvenanceData {
   actor: string;
+  // v5 — the requirement as the source states it, close to its own words (editable).
+  description?: string | null;
   preconditions?: string | null;
   inputs?: string | null;
   processing?: string | null;
@@ -378,7 +383,7 @@ export interface RequirementEvidenceData {
   evidenceCheck?: string | null;
 }
 
-export interface NonFunctionalRequirementData extends RequirementEvidenceData {
+export interface NonFunctionalRequirementData extends RequirementEvidenceData, RequirementProvenanceData {
   category: string;
   description?: string | null;
   targetValue?: string | null;
@@ -390,6 +395,83 @@ export interface NonFunctionalRequirementData extends RequirementEvidenceData {
   // "stated" claim against verified SRS quotes. Neither confirms the target.
   targetOrigin?: string | null;
   targetSupport?: 'quote_found' | 'not_supported' | null;
+}
+
+// v5 — where a saved FR/NFR came from. Server-owned (an edit never changes it); all absent on requirements
+// made before v5. originalText/originalPassage are source text, absent for callers who may not read sources.
+export type RequirementProvenance = 'srs' | 'clarification' | 'accepted_suggestion';
+
+export interface RequirementProvenanceData {
+  provenance?: RequirementProvenance | null;
+  // The source's own identifier, words and priority for this requirement, verbatim.
+  originalId?: string | null;
+  originalText?: string | null;
+  originalPriority?: string | null;
+  // Where originalText is in the source (opens the source viewer there).
+  originalPassage?: SourceReference | null;
+  // Set when this requirement was created by accepting an AI suggestion.
+  suggestedFromId?: string | null;
+  suggestedFromCode?: string | null;
+  sourceIds?: string[];
+  sourceSection?: string | null;
+}
+
+// v5 — ArtifactType 12. status: 0 = awaiting a decision, 3 = accepted (acceptedArtifactCode is the FR/NFR
+// it created), 4 = rejected. Only content fields are editable, and only while awaiting a decision.
+export type SuggestionGapType =
+  | 'missing_capability'
+  | 'nfr_gap'
+  | 'incomplete'
+  | 'untestable'
+  | 'ambiguous'
+  | 'conflicting'
+  | 'objective_implied'
+  | 'derived'
+  | 'assumption';
+
+export interface SuggestionOverlap {
+  code: string;
+  sourceId?: string | null;
+  title: string;
+  similarity: number;
+  // How it was matched: shared wording, or meaning (embedding similarity).
+  basis?: 'wording' | 'meaning' | null;
+}
+
+export interface SuggestedRequirementData {
+  requirementType: 'Functional' | 'NonFunctional';
+  description?: string | null;
+  actor?: string | null;
+  preconditions?: string | null;
+  inputs?: string | null;
+  processing?: string | null;
+  expectedResult?: string | null;
+  category?: string | null;
+  targetValue?: string | null;
+  reason: string;
+  gapType: SuggestionGapType | string;
+  relatedSourceIds: string[];
+  businessObjectiveCodes: string[];
+  assumedClarifications?: string[];
+  requirementOrigin?: string | null;
+  evidence?: EvidenceQuote[];
+  evidenceStatus?: 'verified' | 'unverified' | 'none' | null;
+  overlaps: SuggestionOverlap[];
+  // "Already covered": requirements found to say the same thing at generation. Shown apart for review;
+  // never added unless a person accepts it anyway. Absent or empty otherwise.
+  coveredBy?: SuggestionOverlap[];
+  coverageBasis?: 'wording' | 'meaning' | null;
+  decision?: 'accepted' | 'rejected' | null;
+  decisionReason?: string | null;
+  decidedByUserId?: string | null;
+  decidedAt?: string | null;
+  acceptedArtifactId?: string | null;
+  acceptedArtifactCode?: string | null;
+}
+
+export interface AcceptSuggestionResult {
+  suggestion: ArtifactSummary;
+  requirement: ArtifactSummary;
 }
 
 export interface UserStoryData {
@@ -737,6 +819,14 @@ export interface GenerateRequirementsResult {
   sourceIdCoverage?: SourceIdCoverage | null;
   // P0-7 — absent from older API versions.
   completeness?: RequirementCompleteness | null;
+  // v5 — AI-suggested requirements saved apart (never requirements until accepted), and how many were
+  // not saved because a requirement or an earlier suggestion already covers them. Absent before v5.
+  suggestedRequirements?: ArtifactSummary[];
+  skippedSuggestions?: number;
+  // Of suggestedRequirements, how many an existing requirement already covers (shown apart).
+  coveredSuggestions?: number;
+  // "wording", or "wording and meaning (<embedding model>)".
+  suggestionComparison?: string | null;
 }
 
 // P0-4 — GET /api/requirement-sources/{id}/source-id-coverage (refused to a user who may not read raw
@@ -744,6 +834,9 @@ export interface GenerateRequirementsResult {
 // "mentioned only" otherwise; a defined ID is covered when a saved, non-rejected FR/NFR cites it in
 // sourceIds. uncovered includes the IDs in coveredOnlyByRejected. not_applicable: no defined IDs, so
 // coverage cannot be checked (never "complete"). IDs are in source order, as written in the source.
+// coveredByTrace: defined IDs no requirement cites (acceptance criteria, test rows) that are covered
+// because every requirement ID their row lists in a trace column ("Covers") is cited; they are also in
+// covered. Absent from older API versions.
 export type SourceIdCoverageStatus = 'not_applicable' | 'complete' | 'incomplete';
 
 export interface SourceIdCoverage {
@@ -753,6 +846,12 @@ export interface SourceIdCoverage {
   uncovered: string[];
   coveredOnlyByRejected: string[];
   mentionedOnly: string[];
+  coveredByTrace?: SourceIdTrace[];
+}
+
+export interface SourceIdTrace {
+  id: string;
+  tracesTo: string[];
 }
 
 export interface ClarificationAnswerRequest {

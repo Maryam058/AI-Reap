@@ -1,7 +1,8 @@
 // P0-4 — the workspace notice for a requirement source's ID coverage (GET .../source-id-coverage).
 // Pure, so the wording rules are testable: an uncovered ID is a warning; IDs cited only by rejected
 // requirements are named separately; a source without defined IDs says coverage cannot be checked
-// rather than "complete"; identifiers only mentioned in the text are listed, never hidden.
+// rather than "complete"; identifiers only mentioned in the text are listed, never hidden; IDs covered
+// through their row's trace column (acceptance criteria) are named with what they trace to.
 import type { SourceIdCoverage } from '../api/types';
 
 export type CoverageTone = 'warning' | 'info' | 'success';
@@ -26,6 +27,16 @@ export function coverageNotice(coverage: SourceIdCoverage | null | undefined): C
     coverage.mentionedOnly.length > 0
       ? [`Mentioned in the text but not written as requirements, so not checked: ${listIds(coverage.mentionedOnly)}`]
       : [];
+  const traced = coverage.coveredByTrace ?? [];
+  const tracedDetail =
+    traced.length > 0
+      ? [
+          `Covered through the requirements their source row lists: ${listIds(
+            traced.map((t) => `${t.id} → ${t.tracesTo.join(', ')}`),
+            6,
+          )}`,
+        ]
+      : [];
 
   switch (coverage.status) {
     case 'not_applicable':
@@ -37,8 +48,8 @@ export function coverageNotice(coverage: SourceIdCoverage | null | undefined): C
     case 'complete':
       return {
         tone: 'success',
-        title: `Every requirement ID in the source is cited (${plural(coverage.definedCount, 'ID', 'IDs')})`,
-        details: mentioned,
+        title: `Every requirement ID in the source is ${traced.length > 0 ? 'covered' : 'cited'} (${plural(coverage.definedCount, 'ID', 'IDs')})`,
+        details: [...tracedDetail, ...mentioned],
       };
     default: {
       const rejectedOnly = new Set(coverage.coveredOnlyByRejected.map((id) => id.toUpperCase()));
@@ -51,6 +62,7 @@ export function coverageNotice(coverage: SourceIdCoverage | null | undefined): C
           ...(coverage.coveredOnlyByRejected.length > 0
             ? [`Cited only by rejected requirements: ${listIds(coverage.coveredOnlyByRejected)}`]
             : []),
+          ...tracedDetail,
           ...mentioned,
         ],
       };

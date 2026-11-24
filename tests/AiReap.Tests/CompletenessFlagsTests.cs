@@ -49,7 +49,7 @@ public class CompletenessFlagsTests
         [
             Cite(FrItem("Submit leave", "explicit", new JsonArray(Quote("srs", "Employees must be able to submit a leave request online", "FR-001"))), "FR-001"),
             Cite(FrItem("Approve leave", "explicit", new JsonArray(Quote("srs", AlteredQuote, "FR-002"))), "FR-002"),
-            FrItem("Notify employee", "derived", null)
+            FrItem("Notify employee", "explicit", null) // v5: stated, but with no quote
         ],
         [Cite(NfrItem("Leave page speed", "2 seconds", "stated", new JsonArray(Quote("srs", "The leave page must load within 3 seconds", "NFR-001"))), "NFR-001")]);
 
@@ -185,7 +185,7 @@ public class CompletenessFlagsTests
     };
 
     // A generation part: one requirement of its own, without evidence.
-    private static string PartGeneration(int part) => Response([FrItem($"Record leave area {part}", "derived", null)]);
+    private static string PartGeneration(int part) => Response([FrItem($"Record leave area {part}", "explicit", null)]);
 
     private static string PartAnalysis() => new JsonObject
     {

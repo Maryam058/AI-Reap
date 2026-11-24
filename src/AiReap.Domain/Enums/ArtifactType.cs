@@ -16,5 +16,9 @@ public enum ArtifactType
     ImplementationTask,
     TestCase,
     // §21 — head of the traceability chain; seeded from Project.Objectives. Appended: stored as int.
-    BusinessObjective
+    BusinessObjective,
+    // An FR or NFR the AI proposes to fill a gap in the source (RequirementGeneration-v5). Kept apart
+    // from the project's requirements - every FR/NFR query leaves it out - until a person accepts it,
+    // which creates a separate FR/NFR artifact (SuggestedRequirementService). Appended: stored as int.
+    SuggestedRequirement
 }

@@ -557,8 +557,12 @@ public class ClaudeStagedGenerationTests
         var result = await Generation(db, claude.Client).GenerateAsync(source.Id);
 
         Assert.True(claude.MessageRequests.Count > 1);
-        Assert.Equal(401, result.FunctionalRequirements.Count); // 400 + one merged "Audit logging"
-        Assert.Single(Payloads<FunctionalRequirementPayload>(db, ArtifactType.FunctionalRequirement), p => p.ExpectedResult == common);
+        // v5 — "Audit logging" is derived ("Implied by every booking event"), not stated, so after the parts
+        // are merged it is ONE suggestion, not a requirement: the 400 stated requirements stay as they are.
+        Assert.Equal(400, result.FunctionalRequirements.Count);
+        Assert.DoesNotContain(Payloads<FunctionalRequirementPayload>(db, ArtifactType.FunctionalRequirement), p => p.ExpectedResult == common);
+        var suggestion = Assert.Single(Payloads<SuggestedRequirementPayload>(db, ArtifactType.SuggestedRequirement), p => p.ExpectedResult == common);
+        Assert.Equal("derived", suggestion.GapType);
     }
 
     [Fact]

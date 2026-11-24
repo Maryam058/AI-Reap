@@ -24,8 +24,10 @@ public class DashboardService : IDashboardService
 
     public async Task<ProjectDashboardResponse> GetAsync(Guid projectId, CancellationToken cancellationToken = default)
     {
+        // AI-suggested requirements are not project artifacts until accepted (the accepted copy is an FR or
+        // NFR), so they are left out of every count here - an accepted suggestion is not an approval.
         var artifacts = await _db.Artifacts
-            .Where(a => a.ProjectId == projectId)
+            .Where(a => a.ProjectId == projectId && a.ArtifactType != ArtifactType.SuggestedRequirement)
             .ToListAsync(cancellationToken);
 
         int CountOf(ArtifactType type) => artifacts.Count(a => a.ArtifactType == type);

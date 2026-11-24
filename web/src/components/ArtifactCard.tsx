@@ -3,7 +3,9 @@ import { ArtifactDetails } from './ArtifactDetails';
 import { ArtifactEditDialog } from './ArtifactEditDialog';
 import { WorkRecordPanel } from './WorkRecordPanel';
 import { DesignReviewPanel } from './DesignReviewPanel';
-import { IconCheck, IconChevronDown, IconEdit, IconSparkles, IconX } from './icons';
+import { IconCheck, IconChevronDown, IconDocument, IconEdit, IconSparkles, IconX } from './icons';
+import { SourceDocumentViewer } from './SourceDocumentViewer';
+import { provenanceLabel } from '../lib/suggestions';
 import { artifactsApi } from '../api/artifacts';
 import { useAuth } from '../auth/AuthContext';
 import { apiErrorText } from '../lib/errors';
@@ -26,6 +28,7 @@ import {
   type ImplementationTaskData,
   type NonFunctionalRequirementData,
   type RequirementEvidenceData,
+  type RequirementProvenanceData,
   type TestCaseData,
   type UserStoryData,
 } from '../api/types';
@@ -135,6 +138,16 @@ export function ArtifactCard({
     return () => window.clearTimeout(timer);
   }, [focusStamp]);
   const preview = collapsible && !expanded ? artifactPreview(artifact) : null;
+  // v5 — the source document's own identifier for an extracted requirement, shown beside our code.
+  const originalId =
+    artifact.artifactType === ARTIFACT_TYPE_VALUES.FunctionalRequirement || artifact.artifactType === ARTIFACT_TYPE_VALUES.NonFunctionalRequirement
+      ? (artifact.data as RequirementProvenanceData).originalId ?? null
+      : null;
+  const originalIdChip = originalId && (
+    <span className="srs-id-chip" title="This requirement's identifier in the source document">
+      {originalId}
+    </span>
+  );
 
   // REAP-045 — a BA or Reviewer other than the author confirms an NFR's proposed target. Confirmation
   // is not approval: the status is untouched. Mirrors ArtifactService.ConfirmNfrTargetAsync, which
@@ -221,11 +234,13 @@ export function ArtifactCard({
           <button type="button" className="artifact-toggle" aria-expanded={expanded} onClick={disclosure.toggle}>
             <IconChevronDown width={15} height={15} className="gen-chevron" />
             <span className="code">{artifact.code}</span>
+            {originalIdChip}
             <strong className="artifact-title">{artifact.title}</strong>
           </button>
         ) : (
           <>
             <span className="code">{artifact.code}</span>
+            {originalIdChip}
             <strong className="artifact-title">{artifact.title}</strong>
           </>
         )}
@@ -258,10 +273,10 @@ export function ArtifactCard({
 
         <div className="artifact-body">
           {artifact.artifactType === ARTIFACT_TYPE_VALUES.FunctionalRequirement && (
-            <FunctionalRequirementDetails data={artifact.data as unknown as FunctionalRequirementData} />
+            <FunctionalRequirementDetails data={artifact.data as unknown as FunctionalRequirementData} title={artifact.title} />
           )}
           {artifact.artifactType === ARTIFACT_TYPE_VALUES.NonFunctionalRequirement && (
-            <NonFunctionalRequirementDetails data={artifact.data as unknown as NonFunctionalRequirementData} />
+            <NonFunctionalRequirementDetails data={artifact.data as unknown as NonFunctionalRequirementData} title={artifact.title} />
           )}
           {artifact.artifactType === ARTIFACT_TYPE_VALUES.UserStory && (
             <UserStoryDetails data={artifact.data as unknown as UserStoryData} />
@@ -406,7 +421,7 @@ function artifactPreview(a: ArtifactSummary): string | null {
   const join = (...parts: string[]) => parts.filter(Boolean).join(' · ') || null;
   switch (a.artifactType) {
     case ARTIFACT_TYPE_VALUES.FunctionalRequirement:
-      return join(text(d.actor), text(d.expectedResult) || text(d.processing));
+      return join(text(d.actor), text(d.description) || text(d.expectedResult) || text(d.processing));
     case ARTIFACT_TYPE_VALUES.NonFunctionalRequirement:
       return join(text(d.targetValue), text(d.description));
     case ARTIFACT_TYPE_VALUES.UserStory:
@@ -434,9 +449,51 @@ function artifactPreview(a: ArtifactSummary): string | null {
   }
 }
 
-function FunctionalRequirementDetails({ data }: { data: FunctionalRequirementData }) {
+// v5 — where a requirement came from: extracted from the source (with its own ID, verbatim words,
+// priority and a link to the passage), stated in a clarification answer, or an accepted AI suggestion.
+// Nothing is shown for requirements made before v5. The source text is absent for a caller who may not
+// read sources (the server withholds it), and then there is no link either.
+export function RequirementOriginDetails({ data, title }: { data: RequirementProvenanceData; title: string }) {
+  const [open, setOpen] = useState(false);
+  const label = provenanceLabel(data);
+  if (!label) return null;
   return (
     <>
+      <p className="detail-row">
+        <span className="detail-label">Source</span>
+        <span className="detail-value">
+          <EvidencePill label={label} />
+          {data.originalPassage && (
+            <button type="button" className="btn btn-ghost btn-sm req-source-link" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+              <IconDocument width={14} height={14} aria-hidden="true" />
+              Open in source
+            </button>
+          )}
+        </span>
+      </p>
+      {data.originalText && (
+        <p className="detail-row">
+          <span className="detail-label">As written</span>
+          <span className="detail-value">
+            <q className="req-original-text">{data.originalText}</q>
+          </span>
+        </p>
+      )}
+      <Detail label="Priority as written" value={data.originalPriority} />
+      <Detail label="Section" value={data.sourceSection} />
+      {open && data.originalPassage && (
+        <SourceDocumentViewer reference={data.originalPassage} purpose={`${title} — as written in the source`} onClose={() => setOpen(false)} />
+      )}
+    </>
+  );
+}
+
+function FunctionalRequirementDetails({ data, title }: { data: FunctionalRequirementData; title: string }) {
+  return (
+    <>
+      <RequirementOriginDetails data={data} title={title} />
+      {/* The requirement in plain words - not repeated when it is exactly the source's own wording. */}
+      <Detail label="Requirement" value={data.description?.trim() === data.originalText?.trim() ? null : data.description} />
       <Detail label="Actor" value={data.actor} />
       <Detail label="Preconditions" value={data.preconditions} />
       <Detail label="Inputs" value={data.inputs} />
@@ -449,9 +506,10 @@ function FunctionalRequirementDetails({ data }: { data: FunctionalRequirementDat
   );
 }
 
-function NonFunctionalRequirementDetails({ data }: { data: NonFunctionalRequirementData }) {
+function NonFunctionalRequirementDetails({ data, title }: { data: NonFunctionalRequirementData; title: string }) {
   return (
     <>
+      <RequirementOriginDetails data={data} title={title} />
       <Detail label="Category" value={data.category} />
       <Detail label="Description" value={data.description} />
       <Detail label="Target" value={data.targetValue} />

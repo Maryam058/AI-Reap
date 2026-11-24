@@ -90,6 +90,12 @@ public class ArtifactService : IArtifactService
             throw new RequestValidationException("Title cannot be empty.");
         }
 
+        // A suggestion is edited only while it awaits a decision; after that it is a record of the decision.
+        if (artifact.ArtifactType == ArtifactType.SuggestedRequirement && SuggestedRequirementService.IsDecided(artifact))
+        {
+            throw new ConflictException($"{artifact.Code} was already {(artifact.Status == ArtifactStatus.Approved ? "accepted" : "rejected")}; it can no longer be edited.");
+        }
+
         // G3 D1/P3 — an FR/NFR's data must be an object, and a derived/assumed origin needs a note.
         if (request.Data is { } requirementData && RequirementEvidenceFields.Applies(artifact.ArtifactType))
         {
@@ -131,10 +137,29 @@ public class ArtifactService : IArtifactService
             newData = sanitized.ToJsonString();
             dataChanged = !JsonNode.DeepEquals(sanitized, JsonNode.Parse(artifact.DataJson));
         }
+        else if (request.Data is { ValueKind: JsonValueKind.Object } suggestionData
+                 && artifact.ArtifactType == ArtifactType.SuggestedRequirement
+                 && JsonNode.Parse(suggestionData.GetRawText()) is JsonObject editedSuggestion)
+        {
+            // Only a suggestion's content is editable; its rationale, evidence and decision are server-owned.
+            var sanitized = SuggestedRequirementService.KeepOnEdit(artifact.DataJson, editedSuggestion);
+            newData = sanitized.ToJsonString();
+            dataChanged = !JsonNode.DeepEquals(sanitized, JsonNode.Parse(artifact.DataJson));
+        }
         else
         {
             newData = request.Data?.GetRawText();
             dataChanged = newData is not null && newData != artifact.DataJson;
+        }
+
+        // v5 — where an FR/NFR came from (its source ID, original words and passage) is never edited.
+        if (newData is not null && RequirementProvenanceFields.Applies(artifact.ArtifactType)
+            && JsonNode.Parse(newData) is JsonObject editedRequirement
+            && RequirementProvenanceFields.Involved(artifact.DataJson, editedRequirement))
+        {
+            var kept = RequirementProvenanceFields.KeepOnEdit(artifact.DataJson, editedRequirement);
+            newData = kept.ToJsonString();
+            dataChanged = !JsonNode.DeepEquals(kept, JsonNode.Parse(artifact.DataJson));
         }
 
         var changed = (request.Title is not null && request.Title != artifact.Title)
@@ -203,6 +228,13 @@ public class ArtifactService : IArtifactService
         }
 
         await _projectAccess.EnsureMemberAsync(artifact.ProjectId, cancellationToken);
+
+        // A suggestion is decided only by accepting it (which creates the requirement) or rejecting it.
+        if (artifact.ArtifactType == ArtifactType.SuggestedRequirement)
+        {
+            throw new ConflictException(
+                $"{artifact.Code} is an AI-suggested requirement: accept it (which adds it to the requirements as a draft) or reject it instead of changing its status.");
+        }
 
         // S1 - a decision is about the version the reviewer saw. Checked before anything changes.
         if (request.Status is ArtifactStatus.Approved or ArtifactStatus.Rejected
@@ -715,7 +747,8 @@ public class ArtifactService : IArtifactService
     {
         var response = ArtifactResponseMapper.ToResponse(artifact);
         return _currentUser.CanReadRawSources()
-               || !RequirementEvidenceFields.Applies(artifact.ArtifactType) && artifact.ArtifactType != ArtifactType.ClarificationQuestion
+               || !RequirementEvidenceFields.Applies(artifact.ArtifactType)
+                  && artifact.ArtifactType is not (ArtifactType.ClarificationQuestion or ArtifactType.SuggestedRequirement)
             ? response
             : response with { Data = ArtifactJson.ToCamelCaseElement(RequirementEvidenceFields.RedactForRestrictedCaller(artifact.DataJson)) };
     }

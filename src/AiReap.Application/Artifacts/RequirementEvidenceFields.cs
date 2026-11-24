@@ -90,8 +90,9 @@ public static class RequirementEvidenceFields
             return json;
         }
 
-        // A clarification question's evidence quotes and related document passages are source text too.
-        var hasReferences = false;
+        // A clarification question's evidence quotes and related document passages are source text too,
+        // and so are a requirement's original wording and passage (RequirementProvenanceFields).
+        var hasReferences = RequirementProvenanceFields.RemoveSourceText(payload);
         foreach (var key in ClarificationSourceReferences.SourceTextKeys)
         {
             if (Lookup(payload, key) is not null)

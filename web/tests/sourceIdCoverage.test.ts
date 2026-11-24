@@ -67,3 +67,22 @@ test('long ID lists are shortened with a count', () => {
   assert.equal(listIds(ids), `${ids.slice(0, 12).join(', ')} and 3 more`);
   assert.equal(listIds(ids.slice(0, 2)), 'FR-001, FR-002');
 });
+
+test('acceptance criteria covered through their Covers column are named with what they trace to', () => {
+  const traced = coverage({
+    definedCount: 5,
+    covered: ['VS-01', 'UI-01', 'AC-01'],
+    coveredByTrace: [{ id: 'AC-01', tracesTo: ['VS-01', 'UI-01'] }],
+  });
+  const notice = coverageNotice(traced)!;
+  assert.equal(notice.tone, 'success');
+  assert.equal(notice.title, 'Every requirement ID in the source is covered (5 IDs)');
+  assert.deepEqual(notice.details, ['Covered through the requirements their source row lists: AC-01 → VS-01, UI-01']);
+
+  const partly = coverageNotice({ ...traced, status: 'incomplete', uncovered: ['AC-02'] })!;
+  assert.equal(partly.tone, 'warning');
+  assert.deepEqual(partly.details, [
+    'Cited by no requirement: AC-02',
+    'Covered through the requirements their source row lists: AC-01 → VS-01, UI-01',
+  ]);
+});

@@ -21,7 +21,7 @@ namespace AiReap.Application.Ai.Pipeline;
 //     and no saved question, answer or review is changed or removed.
 public class RequirementAnalysisService : IRequirementAnalysisService, IChunkRunOperation
 {
-    internal const string PromptTemplateVersion = "RequirementAnalysis-v6";
+    internal const string PromptTemplateVersion = "RequirementAnalysis-v7";
 
     // Project-document retrieval per accepted question (KnowledgeRetriever): at most this many queries per
     // run, and only passages at or above the score are attached - as material a reviewer may want to see,
@@ -104,7 +104,7 @@ public class RequirementAnalysisService : IRequirementAnalysisService, IChunkRun
 
         For each question give:
           "kind"     - one of the four kinds above;
-          "question" - one neutral, answerable question ending with "?";
+          "question" - one neutral, answerable question ending with "?", worded as described below;
           "reason"   - what exactly is missing, ambiguous or conflicting, which other passages you
                        checked, and why they do not settle it;
           "impact"   - why the answer matters to requirements, design, implementation or acceptance;
@@ -115,6 +115,29 @@ public class RequirementAnalysisService : IRequirementAnalysisService, IChunkRun
                        why THIS question is asked: never quote a passage only because it mentions the
                        same system, actor or word, and never reuse another question's passage unless
                        it independently supports this one.
+
+        Word every "question" in simple, everyday English that a non-technical business user
+        understands on first reading:
+          - use common words, not technical or formal ones ("change" not "modify", "log in" not
+            "authenticate", "allowed" not "permitted", "use" not "facilitate"/"leverage");
+          - keep it short and direct - about 20 words or fewer - with no explanation inside it; the
+            explanation belongs in "reason";
+          - ask exactly one thing: no "and"/"or" joining two separate asks, one "?" only;
+          - ask about what people do or what should happen, not about how the system is built;
+          - keep the document's own names for things - roles, screens, products, documents, fields,
+            statuses and acronyms such as "ARTP" - exactly as the text writes them, so the reader
+            recognises them; only the words around them become simpler;
+          - a short example may help ("for example, 24 hours before") but must be marked as an
+            example, never presented as something the text says;
+          - simpler wording must not change what is asked, narrow it, widen it, or suggest an answer.
+        For example:
+          "How should the system handle appointment rescheduling requests?"
+            -> "Can users change their appointment date or time?"
+          "What authentication mechanism should be implemented?"
+            -> "How should users log in to the system?"
+          "Should the application facilitate role-based access control?"
+            -> "Should different users have different access permissions?"
+        Write "reason", "impact" and "topic" in plain English too.
 
         When a reason refers to a place in the requirement text, list it in that item's
         sourceRefs: "label" is the exact words of the reason that refer to it (e.g. "Section 3.2"),

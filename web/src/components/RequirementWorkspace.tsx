@@ -35,6 +35,8 @@ import { ClarificationQuestionCard } from './ClarificationQuestionCard';
 import { HeldForReviewSection } from './HeldForReviewSection';
 import { heldForReviewItems } from '../lib/heldForReview';
 import { ArtifactCard } from './ArtifactCard';
+import { SuggestedRequirementCard } from './SuggestedRequirementCard';
+import { generationSummary, isFunctionalSuggestion, provenanceCounts, splitSuggestions } from '../lib/suggestions';
 import { CollectionGroup, CollectionGroups, CollectionSection, GeneratedOverview, type OverviewItem } from './GeneratedCollection';
 import { EmptyState } from './ui/EmptyState';
 import { AiRunPanel } from './AiRunPanel';
@@ -372,6 +374,10 @@ export function RequirementWorkspace({
   const apiSpecifications = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.ApiSpecification);
   const implementationTasks = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.ImplementationTask);
   const testCases = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.TestCase);
+  // v5 — AI-suggested requirements: never requirements until accepted, so kept out of every list above.
+  const suggestions = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.SuggestedRequirement);
+  const suggestionGroups = splitSuggestions(suggestions);
+  const requirementOrigins = provenanceCounts([...functionalRequirements, ...nonFunctionalRequirements]);
 
   // P0-4 — re-read the coverage whenever the source's FRs/NFRs change (generated, edited, approved or
   // rejected). Only for users who may read raw sources; the server refuses anyone else.
@@ -411,7 +417,7 @@ export function RequirementWorkspace({
   const unlinked = orphansAmong(gaps, artifacts.map((a) => a.id)).filter((o) => stageTypes[view].includes(o.artifactType));
   const phaseArtifactCount =
     view === 'analysis'
-      ? functionalRequirements.length + nonFunctionalRequirements.length + businessRules.length + userStories.length + acceptanceCriteria.length
+      ? functionalRequirements.length + nonFunctionalRequirements.length + suggestions.length + businessRules.length + userStories.length + acceptanceCriteria.length
       : view === 'design'
         ? designArtifacts.length + dataEntities.length + apiSpecifications.length
         : view === 'development'
@@ -860,10 +866,17 @@ export function RequirementWorkspace({
               {overview([
                 { id: 'sec-functional', label: 'Functional requirements', count: functionalRequirements.length },
                 { id: 'sec-nonfunctional', label: 'Non-functional requirements', count: nonFunctionalRequirements.length },
+                { id: 'sec-suggested', label: 'AI-suggested (to review)', count: suggestionGroups.pending.length },
                 { id: 'sec-rules', label: 'Business rules', count: businessRules.length },
                 { id: 'sec-stories', label: 'User stories', count: userStories.length },
                 { id: 'sec-criteria', label: 'Acceptance criteria', count: acceptanceCriteria.length },
               ])}
+              {generation && (
+                <div className="alert alert-info req-alert" role="status" id="sec-generation-summary">
+                  <IconSparkles width={16} height={16} />
+                  <div>{generationSummary(generation)}</div>
+                </div>
+              )}
               {generationCompleteness && <CompletenessAlert notice={generationCompleteness} id="sec-completeness" />}
               {coverageForSelected && functionalRequirements.length + nonFunctionalRequirements.length > 0 && (
                 <div className={`alert alert-${coverageForSelected.tone} req-alert`} role="status" id="sec-id-coverage">
@@ -876,6 +889,15 @@ export function RequirementWorkspace({
                   </div>
                 </div>
               )}
+              {functionalRequirements.length + nonFunctionalRequirements.length > 0 && (
+                <div className="req-part-heading" id="sec-extracted">
+                  <h3>Extracted requirements</h3>
+                  <p>
+                    {extractedLine(requirementOrigins)} Each extracted requirement keeps its identifier from the source and links back to
+                    the passage it came from.
+                  </p>
+                </div>
+              )}
               {functionalRequirements.length > 0 && (
                 <ArtifactSection id="sec-functional" title="Functional Requirements" noun={['requirement', 'requirements']} items={functionalRequirements}
                   groups={frGroups} groupEyebrow="Actor" reveal={reveal('sec-functional')} {...reviewProps} />
@@ -883,6 +905,9 @@ export function RequirementWorkspace({
               {nonFunctionalRequirements.length > 0 && (
                 <ArtifactSection id="sec-nonfunctional" title="Non-Functional Requirements" noun={['requirement', 'requirements']} items={nonFunctionalRequirements}
                   groups={nfrGroups} groupEyebrow="Category" reveal={reveal('sec-nonfunctional')} {...reviewProps} />
+              )}
+              {suggestions.length > 0 && (
+                <SuggestedRequirementsSection groups={suggestionGroups} canDecide={canWrite} token={token} onChanged={onArtifactSaved} reveal={reveal('sec-suggested')} />
               )}
               {businessRules.length > 0 && (
                 <ArtifactSection id="sec-rules" title="Business Rules" noun={['rule', 'rules']} items={businessRules}
@@ -1007,6 +1032,77 @@ export function RequirementWorkspace({
 }
 
 // P0-7 — the completeness notice of the last Analyze/Generate result (lib/completeness).
+function extractedLine(counts: { extracted: number; accepted: number; other: number }): string {
+  const parts = [`${counts.extracted} extracted from the source`];
+  if (counts.accepted > 0) parts.push(`${counts.accepted} added from accepted AI suggestions`);
+  if (counts.other > 0) parts.push(`${counts.other} generated before extraction tracking`);
+  return parts.join(' · ') + '.';
+}
+
+/**
+ * v5 — AI-suggested requirements, apart from the extracted ones: pending functional and non-functional
+ * suggestions to accept, edit or reject, then the decided ones (collapsed). Nothing here is a requirement
+ * until accepted, and accepting adds a draft requirement that still needs review and approval.
+ */
+function SuggestedRequirementsSection({
+  groups,
+  canDecide,
+  token,
+  onChanged,
+  reveal,
+}: {
+  groups: ReturnType<typeof splitSuggestions>;
+  canDecide: boolean;
+  token: string | null;
+  onChanged: () => void;
+  reveal: DisclosureRequest | null;
+}) {
+  const pendingFr = groups.pending.filter(isFunctionalSuggestion);
+  const pendingNfr = groups.pending.filter((s) => !isFunctionalSuggestion(s));
+  const decided = [...groups.accepted, ...groups.rejected];
+  const list = (items: ArtifactSummary[]) => (
+    <ul className="artifact-list">
+      {items.map((s) => (
+        <SuggestedRequirementCard key={s.id} suggestion={s} canDecide={canDecide} token={token} onChanged={onChanged} collapsible={items.length > 1} />
+      ))}
+    </ul>
+  );
+  return (
+    <CollectionSection
+      id="sec-suggested"
+      title="AI-Suggested Requirements"
+      count={groups.pending.length}
+      summary={`${groups.pending.length} awaiting decision · ${groups.covered.length} already covered · ${groups.accepted.length} accepted · ${groups.rejected.length} rejected`}
+      description="Not stated in the source. The AI proposes these where the source seems to leave a gap; each says why, and what the source does say. None is a requirement until a Business Analyst accepts it — accepting adds it as a draft that is reviewed and approved like any other."
+      bulkControls
+      reveal={reveal}
+    >
+      <CollectionGroups>
+        <CollectionGroup eyebrow="Awaiting decision" label="Suggested functional requirements" count={pendingFr.length}
+          countLabel={plural(pendingFr.length, 'suggestion', 'suggestions')} emptyLabel="None" defaultOpen>
+          {list(pendingFr)}
+        </CollectionGroup>
+        <CollectionGroup eyebrow="Awaiting decision" label="Suggested non-functional requirements" count={pendingNfr.length}
+          countLabel={plural(pendingNfr.length, 'suggestion', 'suggestions')} emptyLabel="None" defaultOpen>
+          {list(pendingNfr)}
+        </CollectionGroup>
+        {groups.covered.length > 0 && (
+          <CollectionGroup eyebrow="Not added" label="Already covered by a requirement" count={groups.covered.length}
+            countLabel={plural(groups.covered.length, 'suggestion', 'suggestions')} summary="Dismiss, or accept anyway">
+            {list(groups.covered)}
+          </CollectionGroup>
+        )}
+        {decided.length > 0 && (
+          <CollectionGroup eyebrow="Decided" label="Accepted and rejected suggestions" count={decided.length}
+            countLabel={plural(decided.length, 'suggestion', 'suggestions')}>
+            {list(decided)}
+          </CollectionGroup>
+        )}
+      </CollectionGroups>
+    </CollectionSection>
+  );
+}
+
 function CompletenessAlert({ notice, id }: { notice: CompletenessNotice; id: string }) {
   return (
     <div className={`alert alert-${notice.tone} req-alert`} role="status" id={id}>

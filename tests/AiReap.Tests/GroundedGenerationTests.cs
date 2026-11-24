@@ -137,10 +137,15 @@ public class GroundedGenerationTests
         Assert.Equal(("derived", "verified", "clarification", "CQ-001"),
             (Str(delegate_, "requirementOrigin"), Str(delegate_, "evidenceStatus"), Str(delegate_["evidence"]![0], "from"), Str(delegate_["evidence"]![0], "ref")));
 
-        var assumed = ByTitle(result!, "functionalRequirements", "Multi-level approval")["data"]!;
-        Assert.Equal(("assumed", "none"), (Str(assumed, "requirementOrigin"), Str(assumed, "evidenceStatus")));
+        // v5 — an assumed requirement is not a requirement of the source: it is saved apart, as an
+        // AI-suggested requirement awaiting a decision, with its note as the reason.
+        Assert.DoesNotContain(result!["functionalRequirements"]!.AsArray(), a => a!["title"]!.GetValue<string>() == "Multi-level approval");
+        var assumedSuggestion = ByTitle(result!, "suggestedRequirements", "Multi-level approval");
+        Assert.Equal(0, assumedSuggestion["status"]!.GetValue<int>());
+        var assumed = assumedSuggestion["data"]!;
+        Assert.Equal(("assumed", "none", "assumption"), (Str(assumed, "requirementOrigin"), Str(assumed, "evidenceStatus"), Str(assumed, "gapType")));
         Assert.Equal(["CQ-002"], assumed["assumedClarifications"]!.AsArray().Select(c => c!.GetValue<string>()));
-        Assert.Equal("Because", Str(assumed, "derivationNote"));
+        Assert.Equal("Because", Str(assumed, "reason"));
 
         var quick = ByTitle(result!, "functionalRequirements", "Approve quickly")["data"]!;
         Assert.Equal(["8 hours"], quick["unsupportedNumbers"]!.AsArray().Select(n => n!.GetValue<string>()));
@@ -161,8 +166,12 @@ public class GroundedGenerationTests
             (Str(search, "evidenceStatus"), Str(search, "targetSupport"), Str(search, "assumptionStatus")));
 
         Assert.Equal(7, await host.ScalarAsync(
-            "SELECT COUNT(*) FROM AIExecutions WHERE OperationType = 'RequirementGeneration' AND PromptTemplateVersion = 'RequirementGeneration-v4'"));
+            "SELECT COUNT(*) FROM AIExecutions WHERE OperationType = 'RequirementGeneration' AND PromptTemplateVersion = 'RequirementGeneration-v5'"));
     }
+
+    private static readonly string[] Words =
+        ["invoice", "calendar", "payroll", "archive", "badge", "parking", "canteen", "locker", "shuttle", "printer",
+         "visitor", "laptop", "courier", "roster", "uniform", "pension", "mileage", "training"];
 
     [Fact]
     public async Task Requirement_origin_is_stored_exactly_as_given_for_every_origin_and_evidence_status()
@@ -183,23 +192,28 @@ public class GroundedGenerationTests
         for (var o = 0; o < origins.Length; o++)
         foreach (var (status, quotes) in evidence)
         {
-            frs.Add(FrItem($"FR {o} {status}", origins[o], quotes()));
+            // Distinct content per item, so no two inferred items are taken for the same suggestion.
+            frs.Add(FrItem($"FR {o} {status}", origins[o], quotes(), expectedResult: $"Outcome {o} {status} {Words[(o * evidence.Count + frs.Count) % Words.Length]}"));
         }
 
         host.Ai.RespondOnceWhenPromptContains(GenerationMarker, Response(frs));
         var (code, result) = await ba.PostAsync($"/api/requirement-sources/{sourceId}/generate-requirements");
         Assert.Equal(200, code);
 
+        // v5 — "derived" (with no answered-clarification quote) and "assumed" are inferences, saved apart as
+        // suggestions with that origin; every other value stays a requirement, its origin stored exactly as given.
+        bool Inferred(string? origin) => origin is "derived" or "assumed";
         for (var o = 0; o < origins.Length; o++)
         foreach (var status in evidence.Keys)
         {
-            var data = ByTitle(result!, "functionalRequirements", $"FR {o} {status}")["data"]!;
+            var data = ByTitle(result!, Inferred(origins[o]) ? "suggestedRequirements" : "functionalRequirements", $"FR {o} {status}")["data"]!;
             Assert.Equal(origins[o], Str(data, "requirementOrigin"));
             Assert.Equal(status, Str(data, "evidenceStatus"));
         }
 
         Assert.Equal(1, GenerationCalls(host, Srs)); // no repair for any origin value
-        Assert.Equal(origins.Length * evidence.Count, (await ArtifactsAsync(ba, projectId, Fr)).Count);
+        Assert.Equal(origins.Count(o => !Inferred(o)) * evidence.Count, (await ArtifactsAsync(ba, projectId, Fr)).Count);
+        Assert.Equal(origins.Count(Inferred) * evidence.Count, (await ArtifactsAsync(ba, projectId, 12)).Count);
     }
 
     // ---- retries ---------------------------------------------------------------------------
@@ -285,7 +299,12 @@ public class GroundedGenerationTests
         var (_, rerun) = await ba.PostAsync($"/api/requirement-sources/{sourceId}/generate-requirements");
 
         Assert.Empty(rerun!["functionalRequirements"]!.AsArray());
-        Assert.Equal(1, rerun["skippedDuplicates"]!.GetValue<int>());
+        // v5 — the restatement is now classified "assumed", so it is a suggestion, which the saved requirement
+        // already covers: it is kept for review as "already covered" (never a requirement); no FR is added.
+        var covered = Assert.Single(rerun["suggestedRequirements"]!.AsArray())!;
+        Assert.Equal(1, rerun["coveredSuggestions"]!.GetValue<int>());
+        Assert.Equal("FR-001", covered["data"]!["coveredBy"]![0]!["code"]!.GetValue<string>());
+        Assert.Equal(0, covered["status"]!.GetValue<int>());
         var after = (await ArtifactsAsync(ba, projectId, Fr)).Single()!;
         Assert.Equal(before, after["data"]!.ToJsonString());
         Assert.Equal(1, after["currentVersion"]!.GetValue<int>());
@@ -438,7 +457,7 @@ public class GroundedGenerationTests
         var content = Response(
         [
             FrItem("Request leave", "explicit", new JsonArray(Quote("srs", own))),
-            FrItem($"Record leave for part {part}", "derived", new JsonArray(Quote("srs", "Employees see their balance for area 1")))
+            FrItem($"Record leave for part {part}", "explicit", new JsonArray(Quote("srs", "Employees see their balance for area 1")))
         ]);
         return GroqAiChatClientTests.Json(GroqAiChatClientTests.Success(content));
     }
@@ -490,7 +509,7 @@ public class GroundedGenerationTests
         }
 
         var run = await StagedRunAsync(sourceId);
-        Assert.Equal(1, await host.ScalarAsync($"SELECT COUNT(*) FROM AiChunkRuns WHERE Id = '{Id(run)}' AND PromptTemplateVersion = 'RequirementGeneration-v4'"));
+        Assert.Equal(1, await host.ScalarAsync($"SELECT COUNT(*) FROM AiChunkRuns WHERE Id = '{Id(run)}' AND PromptTemplateVersion = 'RequirementGeneration-v5'"));
         Assert.True(await host.ScalarAsync($"SELECT COUNT(*) FROM AiChunkRunParts WHERE AiChunkRunId = '{Id(run)}' AND ParsedJson LIKE '%balance for area 1%'") > 1);
 
         var (cs, committed) = await ba.PostAsync($"/api/ai-runs/{Id(run)}/commit");

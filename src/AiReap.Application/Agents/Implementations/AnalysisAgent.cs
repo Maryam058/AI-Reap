@@ -49,7 +49,10 @@ public class AnalysisAgent : IAgent
         var findings = new List<string>();
 
         // Only artifacts created by this call are reported as "produced"; reused ones are counted in metrics.
-        if (!await AgentSupport.ExistsAsync(_db, sourceId, ArtifactType.FunctionalRequirement, cancellationToken))
+        // A source that yielded only suggestions (no stated FR) has been generated too: a retry must not
+        // generate it again; its FRs come from people accepting suggestions.
+        if (!await AgentSupport.ExistsAsync(_db, sourceId, ArtifactType.FunctionalRequirement, cancellationToken)
+            && !await AgentSupport.ExistsAsync(_db, sourceId, ArtifactType.SuggestedRequirement, cancellationToken))
         {
             var generated = await _requirements.GenerateAsync(sourceId, cancellationToken);
             produced.AddRange(generated.FunctionalRequirements.Select(AgentSupport.ToRef));

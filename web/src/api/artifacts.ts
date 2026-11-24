@@ -1,5 +1,6 @@
 import { apiClient } from './client';
 import type {
+  AcceptSuggestionResult,
   ArtifactRelationship,
   ArtifactReview,
   ArtifactSummary,
@@ -26,6 +27,14 @@ export const artifactsApi = {
 
   answerClarification: (artifactId: string, request: ClarificationAnswerRequest, token: string | null) =>
     apiClient.post<ArtifactSummary>(`/api/artifacts/${artifactId}/clarification-answer`, request, token),
+
+  /** v5 — accept an AI-suggested requirement: creates a new FR/NFR in Draft (still to be reviewed). BA/Admin. */
+  acceptSuggestion: (suggestionId: string, version: number, token: string | null, options?: { note?: string; category?: string }) =>
+    apiClient.post<AcceptSuggestionResult>(`/api/artifacts/${suggestionId}/suggestion/accept`, { version, ...options }, token),
+
+  /** v5 — reject an AI-suggested requirement (a reason is required). BA/Admin. */
+  rejectSuggestion: (suggestionId: string, version: number, reason: string, token: string | null) =>
+    apiClient.post<ArtifactSummary>(`/api/artifacts/${suggestionId}/suggestion/reject`, { version, reason }, token),
 
   /** REAP-045 — confirm an NFR's target as it stands in `version`. BA/Reviewer, never the NFR's author. */
   confirmNfrTarget: (artifactId: string, version: number, token: string | null) =>

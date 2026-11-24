@@ -366,7 +366,9 @@ public sealed partial class SourceReferenceIndex
                     continue;
                 }
             }
-            else if (!SourceChunker.IsSectionHeading(lines[i]))
+            // A cell holding only an ID ("FR-PDE-01" in a Word table read one cell per line) has no lower-case
+            // letters but is not a heading: evidence under it belongs to the real section above the table.
+            else if (!SourceChunker.IsSectionHeading(lines[i]) || SrsIdExtractor.IsIdOnlyLine(lines[i]))
             {
                 continue;
             }

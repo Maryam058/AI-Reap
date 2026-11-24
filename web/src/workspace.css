@@ -5880,3 +5880,63 @@ a.btn-ghost {
 .trace-link-row .select-input {
   max-width: min(28rem, 100%);
 }
+
+/* v5 — extracted requirements keep the source's own ID; AI suggestions are visibly apart. */
+.srs-id-chip {
+  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--primary);
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-soft-border);
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  margin-right: 0.35rem;
+}
+.req-part-heading {
+  margin: 1.25rem 0 0.5rem;
+}
+.req-part-heading h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+.req-part-heading p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.req-original-text {
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+.req-source-link {
+  margin-left: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.suggestion-card .suggestion-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-bottom: 0;
+}
+.suggestion-note {
+  margin: 0 0 0.6rem;
+  padding: 0.4rem 0.6rem;
+  background: var(--warning-soft);
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+}
+.suggestion-quotes {
+  margin: 0;
+  padding-left: 1rem;
+  overflow-wrap: anywhere;
+}
+.suggestion-quotes li + li {
+  margin-top: 0.25rem;
+}
+.suggestion-category .select-input {
+  max-width: 18rem;
+}

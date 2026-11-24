@@ -68,7 +68,7 @@ public class RequirementQualityService : IRequirementQualityService
         var sb = new StringBuilder();
         foreach (var artifact in candidates)
         {
-            sb.Append($"{artifact.Code}: {artifact.Title}\n{artifact.DataJson}\n\n");
+            sb.Append($"{artifact.Code}: {artifact.Title}\n{Artifacts.RequirementProvenanceFields.WithoutProvenance(artifact.DataJson)}\n\n");
         }
 
         var (rawResponse, parsed) = await GenerationSupport.CallAiAndParseLosslessAsync<QualityAiResponse>(

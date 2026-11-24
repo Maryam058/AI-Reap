@@ -44,4 +44,27 @@ public class NonFunctionalRequirementPayload
     // stated. Neither changes AssumptionStatus: every target still needs a human confirmation.
     public string? TargetOrigin { get; set; }
     public string? TargetSupport { get; set; }
+
+    // RequirementGeneration-v5 — provenance and the source's own wording, as on
+    // FunctionalRequirementPayload. Server-owned (RequirementProvenanceFields); null before v5.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Provenance { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OriginalId { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OriginalText { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OriginalPriority { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SourceReferencePayload? OriginalPassage { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SuggestedFromId { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SuggestedFromCode { get; set; }
 }

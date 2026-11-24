@@ -367,3 +367,35 @@ public sealed class LenientEvidenceListConverter : JsonConverter<List<EvidenceQu
         writer.WriteEndArray();
     }
 }
+
+// A list of objects read leniently: an array keeps its object elements (others are skipped), a single
+// object is a list of one, and anything else - null, a string, a number - is an empty list. Each element
+// is read with the caller's options, so property converters on T still apply.
+public sealed class LenientListConverter<T> : JsonConverter<List<T>> where T : class
+{
+    public override bool HandleNull => true;
+
+    public override List<T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var doc = JsonDocument.ParseValue(ref reader);
+        var root = doc.RootElement;
+        var elements = root.ValueKind switch
+        {
+            JsonValueKind.Array => root.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.Object).ToList(),
+            JsonValueKind.Object => [root],
+            _ => []
+        };
+        return elements.Select(e => e.Deserialize<T>(options)).OfType<T>().ToList();
+    }
+
+    public override void Write(Utf8JsonWriter writer, List<T> value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        foreach (var item in value ?? [])
+        {
+            JsonSerializer.Serialize(writer, item, options);
+        }
+
+        writer.WriteEndArray();
+    }
+}

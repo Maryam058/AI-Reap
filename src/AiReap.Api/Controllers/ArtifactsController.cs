@@ -25,13 +25,17 @@ public class ArtifactsController : ControllerBase
     private readonly IUserStoryService _userStoryService;
     private readonly ITestGenerationService _testGenerationService;
     private readonly IArtifactWorkService _work;
+    private readonly ISuggestedRequirementService _suggestions;
 
-    public ArtifactsController(IArtifactService artifacts, IUserStoryService userStoryService, ITestGenerationService testGenerationService, IArtifactWorkService work)
+    public ArtifactsController(
+        IArtifactService artifacts, IUserStoryService userStoryService, ITestGenerationService testGenerationService, IArtifactWorkService work,
+        ISuggestedRequirementService suggestions)
     {
         _artifacts = artifacts;
         _userStoryService = userStoryService;
         _testGenerationService = testGenerationService;
         _work = work;
+        _suggestions = suggestions;
     }
 
     [HttpGet("api/projects/{projectId:guid}/artifacts")]
@@ -89,6 +93,26 @@ public class ArtifactsController : ControllerBase
     {
         var updated = await _artifacts.AnswerClarificationAsync(id, request, cancellationToken);
         return updated is null ? NotFound() : Ok(updated);
+    }
+
+    // An AI-suggested requirement is added to the project's requirements only by a person accepting it:
+    // a new FR/NFR in Draft, still to be reviewed and approved. Authoring decisions, so writer roles.
+    [HttpPost("api/artifacts/{id:guid}/suggestion/accept")]
+    [Authorize(Roles = WriterRoles)]
+    [Capability("Author", "Accept an AI-suggested requirement (adds it as a draft requirement)", 51)]
+    public async Task<ActionResult<AcceptSuggestionResult>> AcceptSuggestion(Guid id, AcceptSuggestionRequest request, CancellationToken cancellationToken)
+    {
+        var accepted = await _suggestions.AcceptAsync(id, request, cancellationToken);
+        return accepted is null ? NotFound() : Ok(accepted);
+    }
+
+    [HttpPost("api/artifacts/{id:guid}/suggestion/reject")]
+    [Authorize(Roles = WriterRoles)]
+    [Capability("Author", "Reject an AI-suggested requirement (with a reason)", 51)]
+    public async Task<ActionResult<ArtifactResponse>> RejectSuggestion(Guid id, RejectSuggestionRequest request, CancellationToken cancellationToken)
+    {
+        var rejected = await _suggestions.RejectAsync(id, request, cancellationToken);
+        return rejected is null ? NotFound() : Ok(rejected);
     }
 
     // REAP-045 — confirming an NFR's proposed target. Requirement validation, not approval, so

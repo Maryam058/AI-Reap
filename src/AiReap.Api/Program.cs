@@ -49,6 +49,7 @@ builder.Services.AddScoped<IProjectAccessService, ProjectAccessService>();
 builder.Services.AddScoped<IProjectService, ProjectService>();
 builder.Services.AddScoped<IRequirementSourceService, RequirementSourceService>();
 builder.Services.AddScoped<IArtifactService, ArtifactService>();
+builder.Services.AddScoped<ISuggestedRequirementService, SuggestedRequirementService>();
 builder.Services.AddScoped<IRequirementAnalysisService, RequirementAnalysisService>();
 builder.Services.AddScoped<IClarificationService, ClarificationService>();
 builder.Services.AddScoped<IRequirementGenerationService, RequirementGenerationService>();

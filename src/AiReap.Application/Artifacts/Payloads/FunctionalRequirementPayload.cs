@@ -38,4 +38,33 @@ public class FunctionalRequirementPayload
     public string? EvidenceStatus { get; set; }
     public List<string> UnsupportedNumbers { get; set; } = new();
     public string? EvidenceCheck { get; set; }
+
+    // RequirementGeneration-v5 — the requirement as the source states it, close to its own words.
+    // Editable (like every content field); OriginalText below keeps the source's exact words.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Description { get; set; }
+
+    // RequirementGeneration-v5 — where this requirement came from (RequirementProvenance). Server-owned:
+    // restored from the previous version on every human edit (RequirementProvenanceFields). All null on
+    // records made before v5.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Provenance { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? OriginalId { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? OriginalText { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? OriginalPriority { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SourceReferencePayload? OriginalPassage { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SuggestedFromId { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SuggestedFromCode { get; set; }
 }

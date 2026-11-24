@@ -121,7 +121,7 @@ public class StubAiChatClient : IAiChatClient
                 {
                     ["kind"] = "ambiguous",
                     ["topic"] = $"Who may: {Short(statements[0])}",
-                    ["question"] = $"Which user roles are allowed to perform \"{Short(statements[0])}\"?",
+                    ["question"] = $"Which users are allowed to do this: \"{Short(statements[0])}\"?",
                     ["reason"] = "The statement does not say which roles it applies to.",
                     ["impact"] = "Access rules and the acceptance tests depend on it.",
                     ["evidence"] = new System.Text.Json.Nodes.JsonArray(statements[0])
@@ -130,7 +130,7 @@ public class StubAiChatClient : IAiChatClient
                 {
                     ["kind"] = "missing",
                     ["topic"] = $"Acceptance: {Short(statements[1])}",
-                    ["question"] = $"What measurable acceptance condition confirms \"{Short(statements[1])}\" is met?",
+                    ["question"] = $"How will we check that this works: \"{Short(statements[1])}\"?",
                     ["reason"] = "No measurable outcome is stated for this statement.",
                     ["impact"] = "Without it the requirement cannot be verified.",
                     ["evidence"] = new System.Text.Json.Nodes.JsonArray(statements[1])
