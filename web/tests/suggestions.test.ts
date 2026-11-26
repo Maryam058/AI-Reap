@@ -36,7 +36,7 @@ test('an extracted requirement is labelled with its source ID', () => {
 });
 
 test('an accepted suggestion is labelled AI-suggested, never extracted', () => {
-  assert.equal(provenanceLabel({ provenance: 'accepted_suggestion', suggestedFromCode: 'SUG-002' })?.text, 'AI-suggested · accepted (SUG-002)');
+  assert.equal(provenanceLabel({ provenance: 'accepted_suggestion', suggestedFromCode: 'SUG-002' })?.text, 'AI-generated · accepted (SUG-002) · not stated in SRS');
 });
 
 test('a requirement made before extraction tracking gets no provenance label', () => {

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AiReap.Application.Agents;
+using AiReap.Application.Ai.Pipeline;
 using AiReap.Application.Common;
 using AiReap.Application.Knowledge;
 using AiReap.Application.Lifecycle;
@@ -98,7 +99,9 @@ public partial class LifecycleReviewService : ILifecycleReviewService
         // sees only executions that produced an artifact they can see (as in AuditTrailService).
         var restricted = _currentUser.SeesOnlyApprovedArtifacts();
         var executions = (await _db.AIExecutions.AsNoTracking()
-                .Where(e => e.ProjectId == projectId && e.OperationType != CopilotService.OperationType)
+                .Where(e => e.ProjectId == projectId && e.OperationType != CopilotService.OperationType
+                            // a person's decision to generate additional requirements or not is not AI activity
+                            && e.OperationType != RequirementGenerationService.AdditionalDecisionOperationType)
                 .Select(e => new { e.Id, e.OperationType, e.Model, e.PromptTemplateVersion, e.UserId, e.Timestamp, e.Accepted, e.ProducedArtifactId, e.InputReference })
                 .ToListAsync(cancellationToken))
             .Where(e => e.ProducedArtifactId is { } id ? Visible(id) : !restricted)
@@ -478,6 +481,8 @@ public partial class LifecycleReviewService : ILifecycleReviewService
     public static string TypeLabel(ArtifactType type, int count) => (type, count == 1) switch
     {
         (ArtifactType.AcceptanceCriterion, false) => "Acceptance Criteria",
+        (ArtifactType.RequirementAcceptanceCriterion, true) => "SRS Acceptance Criterion",
+        (ArtifactType.RequirementAcceptanceCriterion, false) => "SRS Acceptance Criteria",
         (ArtifactType.NonFunctionalRequirement, true) => "Non-Functional Requirement",
         (ArtifactType.NonFunctionalRequirement, false) => "Non-Functional Requirements",
         (ArtifactType.ApiSpecification, true) => "API Specification",

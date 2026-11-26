@@ -748,7 +748,7 @@ public class ArtifactService : IArtifactService
         var response = ArtifactResponseMapper.ToResponse(artifact);
         return _currentUser.CanReadRawSources()
                || !RequirementEvidenceFields.Applies(artifact.ArtifactType)
-                  && artifact.ArtifactType is not (ArtifactType.ClarificationQuestion or ArtifactType.SuggestedRequirement)
+                  && artifact.ArtifactType is not (ArtifactType.ClarificationQuestion or ArtifactType.SuggestedRequirement or ArtifactType.RequirementAcceptanceCriterion)
             ? response
             : response with { Data = ArtifactJson.ToCamelCaseElement(RequirementEvidenceFields.RedactForRestrictedCaller(artifact.DataJson)) };
     }

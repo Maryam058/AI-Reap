@@ -16,6 +16,7 @@ import {
   type AnalyzeRequirementResult,
   type ArtifactSummary,
   type ClarificationQuestionData,
+  type ExtractionStatus,
   type GenerateRequirementsResult,
   type QualityFinding,
   type RequirementSource,
@@ -36,7 +37,21 @@ import { HeldForReviewSection } from './HeldForReviewSection';
 import { heldForReviewItems } from '../lib/heldForReview';
 import { ArtifactCard } from './ArtifactCard';
 import { SuggestedRequirementCard } from './SuggestedRequirementCard';
-import { generationSummary, isFunctionalSuggestion, provenanceCounts, splitSuggestions } from '../lib/suggestions';
+import {
+  AI_GENERATED_LABEL,
+  additionalPanel,
+  extractionRows,
+  generationSummary,
+  isAcceptanceSuggestion,
+  isAcceptedSuggestion,
+  isFunctionalSuggestion,
+  kindCountLines,
+  needsClarification,
+  provenanceCounts,
+  shouldAutoExtract,
+  splitSuggestions,
+  type AdditionalPanel,
+} from '../lib/suggestions';
 import { CollectionGroup, CollectionGroups, CollectionSection, GeneratedOverview, type OverviewItem } from './GeneratedCollection';
 import { EmptyState } from './ui/EmptyState';
 import { AiRunPanel } from './AiRunPanel';
@@ -71,6 +86,13 @@ export function RequirementWorkspace({
   const [analysis, setAnalysis] = useState<AnalyzeRequirementResult | null>(null);
   // P0-7 — the last Generate response (response-only completeness; gone on reload or source change).
   const [generation, setGeneration] = useState<GenerateRequirementsResult | null>(null);
+  // v6 — what the SRS states vs what was extracted (GET .../extraction-status), for the selected source.
+  const [extraction, setExtraction] = useState<{ sourceId: string; status: ExtractionStatus } | null>(null);
+  // Sources whose automatic extraction was already started on this page: a failed one waits for Retry.
+  const autoExtractTried = useRef<Set<string>>(new Set());
+  const [extractError, setExtractError] = useState<string | null>(null);
+  // Additional-requirements workflow: the error of the last generate request on this page (retry offered).
+  const [additionalError, setAdditionalError] = useState<string | null>(null);
   const [questions, setQuestions] = useState<ArtifactSummary[]>([]);
   const [artifacts, setArtifacts] = useState<ArtifactSummary[]>([]);
   const [qualityFindings, setQualityFindings] = useState<QualityFinding[] | null>(null);
@@ -123,7 +145,7 @@ export function RequirementWorkspace({
 
   const loadDerived = async (sourceId: string) => {
     try {
-      const [q, a, m, stored, g] = await Promise.all([
+      const [q, a, m, stored, g, ex] = await Promise.all([
         requirementSourcesApi.getClarificationQuestions(sourceId, token),
         artifactsApi.listForProject(projectId, token, { requirementSourceId: sourceId }),
         // Grouping is a presentation nicety: without the links the lists simply render ungrouped.
@@ -133,7 +155,10 @@ export function RequirementWorkspace({
         requirementSourcesApi.getAnalysis(sourceId, token).catch(() => undefined),
         // Like the matrix: without it NFR test cases are listed ungrouped and no unlinked-work notice is shown.
         traceabilityApi.getGaps(projectId, token).catch(() => null),
+        // v6 — without it no extraction summary is shown and extraction does not start by itself.
+        requirementSourcesApi.extractionStatus(sourceId, token).catch(() => null),
       ]);
+      setExtraction(ex ? { sourceId, status: ex } : null);
       setQuestions(q);
       setAnalysis(stored ?? null);
       setArtifacts(a.filter((x) => x.artifactType !== ARTIFACT_TYPE_VALUES.ClarificationQuestion));
@@ -161,6 +186,9 @@ export function RequirementWorkspace({
   useEffect(() => {
     setAnalysis(null);
     setGeneration(null);
+    setExtraction(null);
+    setExtractError(null);
+    setAdditionalError(null);
     setQualityFindings(null);
     setLoadedFor(null);
     if (selectedId) {
@@ -266,14 +294,65 @@ export function RequirementWorkspace({
       if (selectedId) await loadDerived(selectedId);
     });
 
-  const onGenerateRequirements = () =>
-    selectedId &&
-    runAction('generate-requirements', async () => {
+  // v6 — extraction of what the SRS states (FR, NFR, acceptance criteria), with AI suggestions kept apart.
+  // Started by itself once the analysis is done (see the effect below), or by the button / Retry.
+  const runExtraction = (auto: boolean) => {
+    if (!selectedId) return;
+    const sourceId = selectedId;
+    if (auto) autoExtractTried.current.add(sourceId);
+    setExtractError(null);
+    return runAction('generate-requirements', async () => {
       setGeneration(null); // a failed run must not leave the previous run's notice showing
-      const result = await requirementSourcesApi.generateRequirements(selectedId, token);
-      setGeneration(result);
-      await loadDerived(selectedId);
+      try {
+        const result = await requirementSourcesApi.generateRequirements(sourceId, token);
+        setGeneration(result);
+      } catch (err) {
+        setExtractError(apiErrorText(err, 'Requirement extraction failed. Please try again.'));
+        await loadDerived(sourceId);
+        throw err;
+      }
+      await loadDerived(sourceId);
     });
+  };
+  const onGenerateRequirements = () => runExtraction(false);
+
+  // Additional-requirements workflow — only when the person says yes; extraction is never repeated. A failure
+  // keeps its message for the Retry panel; a retry or a second request never duplicates a suggestion.
+  const onGenerateAdditional = () => {
+    if (!selectedId) return;
+    const sourceId = selectedId;
+    setAdditionalError(null);
+    return runAction('generate-additional', async () => {
+      try {
+        await requirementSourcesApi.generateAdditionalRequirements(sourceId, token);
+      } catch (err) {
+        setAdditionalError(apiErrorText(err, 'Generating additional requirements failed. Please try again.'));
+        await loadDerived(sourceId);
+        throw err;
+      }
+      await loadDerived(sourceId);
+    });
+  };
+
+  // "No, continue with the extracted requirements": recorded on the server, nothing is generated.
+  const onDeclineAdditional = () => {
+    if (!selectedId) return;
+    const sourceId = selectedId;
+    setAdditionalError(null);
+    return runAction('decline-additional', async () => {
+      await requirementSourcesApi.declineAdditionalRequirements(sourceId, token);
+      await loadDerived(sourceId);
+    });
+  };
+
+  const extractionStatus = extraction && extraction.sourceId === selectedId ? extraction.status : null;
+  useEffect(() => {
+    if (!selectedId || loadedFor !== selectedId) return;
+    if (shouldAutoExtract(extractionStatus, { canWrite, busy: busy !== null, alreadyTried: autoExtractTried.current.has(selectedId) })) {
+      void runExtraction(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extractionStatus, selectedId, loadedFor, canWrite, busy]);
 
   const onGenerateStories = () =>
     selectedId &&
@@ -369,6 +448,8 @@ export function RequirementWorkspace({
   const businessRules = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.BusinessRule);
   const userStories = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.UserStory);
   const acceptanceCriteria = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.AcceptanceCriterion);
+  // v6 — acceptance criteria the SRS states (or accepted suggestions), never mixed with user-story criteria.
+  const sourceCriteria = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.RequirementAcceptanceCriterion);
   const designArtifacts = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.DesignArtifact);
   const dataEntities = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.DataEntity);
   const apiSpecifications = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.ApiSpecification);
@@ -378,6 +459,18 @@ export function RequirementWorkspace({
   const suggestions = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.SuggestedRequirement);
   const suggestionGroups = splitSuggestions(suggestions);
   const requirementOrigins = provenanceCounts([...functionalRequirements, ...nonFunctionalRequirements]);
+  // Extracted from the SRS (or made before provenance was tracked) vs added by accepting an AI suggestion:
+  // shown in separate sections, so nothing AI-generated is ever listed as stated by the SRS.
+  const extractedFrs = functionalRequirements.filter((a) => !isAcceptedSuggestion(a));
+  const extractedNfrs = nonFunctionalRequirements.filter((a) => !isAcceptedSuggestion(a));
+  const extractedCriteria = sourceCriteria.filter((a) => !isAcceptedSuggestion(a));
+  const acceptedGenerated = [...functionalRequirements, ...nonFunctionalRequirements, ...sourceCriteria].filter(isAcceptedSuggestion);
+  // Pending AI suggestions by section: additions by type, and those questioning a stated requirement.
+  const pendingAdditions = suggestionGroups.pending.filter((s) => !needsClarification(s));
+  const generatedFr = pendingAdditions.filter(isFunctionalSuggestion);
+  const generatedNfr = pendingAdditions.filter((s) => !isFunctionalSuggestion(s) && !isAcceptanceSuggestion(s));
+  const generatedAc = pendingAdditions.filter(isAcceptanceSuggestion);
+  const unclearSuggestions = suggestionGroups.pending.filter(needsClarification);
 
   // P0-4 — re-read the coverage whenever the source's FRs/NFRs change (generated, edited, approved or
   // rejected). Only for users who may read raw sources; the server refuses anyone else.
@@ -417,7 +510,7 @@ export function RequirementWorkspace({
   const unlinked = orphansAmong(gaps, artifacts.map((a) => a.id)).filter((o) => stageTypes[view].includes(o.artifactType));
   const phaseArtifactCount =
     view === 'analysis'
-      ? functionalRequirements.length + nonFunctionalRequirements.length + suggestions.length + businessRules.length + userStories.length + acceptanceCriteria.length
+      ? functionalRequirements.length + nonFunctionalRequirements.length + sourceCriteria.length + suggestions.length + businessRules.length + userStories.length + acceptanceCriteria.length
       : view === 'design'
         ? designArtifacts.length + dataEntities.length + apiSpecifications.length
         : view === 'development'
@@ -433,8 +526,8 @@ export function RequirementWorkspace({
   };
 
   // Presentation-only groupings, built from payload fields and the existing traceability links.
-  const frGroups = groupByValue(functionalRequirements, byField('actor'), 'No actor specified');
-  const nfrGroups = groupByValue(nonFunctionalRequirements, byField('category'), 'Uncategorized');
+  const frGroups = groupByValue(extractedFrs, byField('actor'), 'No actor specified');
+  const nfrGroups = groupByValue(extractedNfrs, byField('category'), 'Uncategorized');
   const ruleGroups = groupByRequirement(businessRules, functionalRequirements, matrix, 'businessRules');
   const storyGroups = groupByRequirement(userStories, functionalRequirements, matrix, 'userStories');
   const criteriaGroups = groupByRequirement(acceptanceCriteria, functionalRequirements, matrix, 'acceptanceCriteria');
@@ -474,7 +567,7 @@ export function RequirementWorkspace({
     if (target) {
       const request = { stamp: nextStamp(), open: true };
       setFocus({ id: target.id, request });
-      const section = sectionForArtifactType(target.artifactType);
+      const section = isAcceptedSuggestion(target) ? 'sec-accepted-generated' : sectionForArtifactType(target.artifactType);
       if (section) setRevealSection({ id: section, request });
       return;
     }
@@ -729,7 +822,8 @@ export function RequirementWorkspace({
               </PipelineStep>
               <PipelineStep n={2} title="Specify">
                 {/* An analysis that raised no questions is complete: Generate depends on the analysis, not on a question count. */}
-                {generateButton('generate-requirements', 'Generate FR / NFR', 'Generating…', onGenerateRequirements, !analysisDone, false, !analysisDone ? 'Run AI analysis first' : planButtonHint(plansForSelected?.generate ?? null), functionalRequirements.length + nonFunctionalRequirements.length)}
+                {/* v6 — starts by itself when the analysis finishes; the button is for a re-run or a retry. */}
+                {generateButton('generate-requirements', 'Extract requirements (FR / NFR / AC)', 'Extracting…', onGenerateRequirements, !analysisDone, false, !analysisDone ? 'Run AI analysis first — extraction then starts automatically' : planButtonHint(plansForSelected?.generate ?? null), functionalRequirements.length + nonFunctionalRequirements.length + sourceCriteria.length)}
                 {analysisDone && selectedId && (
                   <AiRunPanel
                     sourceId={selectedId}
@@ -860,16 +954,67 @@ export function RequirementWorkspace({
                   compact
                   icon={<IconDocument width={18} height={18} />}
                   title="No structured requirements yet"
-                  description={canWrite ? 'Run AI analysis, then generate functional and non-functional requirements from this source.' : 'A business analyst has not generated requirements from this source yet.'}
+                  description={canWrite ? 'Run AI analysis. When it finishes, the requirements and acceptance criteria the SRS states are extracted automatically.' : 'A business analyst has not extracted requirements from this source yet.'}
                 />
               )}
+              {busy === 'generate-requirements' && (
+                <div className="alert alert-info req-alert" role="status" aria-live="polite" id="sec-extracting">
+                  <span className="btn-spinner" aria-hidden="true" />
+                  <div>
+                    <strong>Extracting the requirements stated in the SRS…</strong>
+                    <div>
+                      AI-REAP reads the whole document and extracts every stated functional and non-functional requirement and
+                      acceptance criterion with its own ID, wording, priority and category. Nothing is rewritten or added. When it
+                      finishes, AI-REAP checks for gaps and asks you before generating any additional requirements. This can take a few minutes.
+                    </div>
+                  </div>
+                </div>
+              )}
+              {extractError && busy !== 'generate-requirements' && (
+                <div className="alert alert-danger req-alert" role="alert" id="sec-extract-error">
+                  <IconAlert width={16} height={16} />
+                  <div>
+                    <strong>Requirement extraction did not finish.</strong>
+                    <div>{extractError}</div>
+                    <div>Nothing from this attempt was saved.</div>
+                    {canWrite && (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={onGenerateRequirements}>
+                        Retry extraction
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+              {extractionStatus && extractionStatus.state === 'not_started' && !extractionStatus.analysisDone && extractionStatus.present.total > 0 && (
+                <div className="alert alert-info req-alert" role="status">
+                  <IconDocument width={16} height={16} />
+                  <div>
+                    This SRS states {extractionStatus.present.functional} functional and {extractionStatus.present.nonFunctional} non-functional
+                    requirements and {extractionStatus.present.acceptanceCriteria} acceptance criteria.
+                    {canWrite ? ' Run AI analysis: extraction starts automatically when it finishes.' : ' They have not been extracted yet.'}
+                  </div>
+                </div>
+              )}
+              {extractionStatus && extractionStatus.state !== 'not_started' && <ExtractionSummary status={extractionStatus} />}
+              <AdditionalRequirementsPanel
+                panel={additionalPanel(extractionStatus, { busy: busy === 'generate-additional', error: additionalError })}
+                canDecide={canWrite}
+                busy={busy !== null}
+                onGenerate={onGenerateAdditional}
+                onDecline={onDeclineAdditional}
+              />
               {overview([
-                { id: 'sec-functional', label: 'Functional requirements', count: functionalRequirements.length },
-                { id: 'sec-nonfunctional', label: 'Non-functional requirements', count: nonFunctionalRequirements.length },
-                { id: 'sec-suggested', label: 'AI-suggested (to review)', count: suggestionGroups.pending.length },
+                { id: 'sec-functional', label: 'FR extracted from SRS', count: extractedFrs.length },
+                { id: 'sec-nonfunctional', label: 'NFR extracted from SRS', count: extractedNfrs.length },
+                { id: 'sec-source-criteria', label: 'AC extracted from SRS', count: extractedCriteria.length },
+                { id: 'sec-generated-fr', label: 'AI-generated FR', count: generatedFr.length },
+                { id: 'sec-generated-nfr', label: 'AI-generated NFR', count: generatedNfr.length },
+                { id: 'sec-generated-ac', label: 'AI-generated AC', count: generatedAc.length },
+                { id: 'sec-needs-clarification', label: 'Needs clarification', count: unclearSuggestions.length + (extractionStatus?.needsClarification.openQuestions ?? 0) },
+                { id: 'sec-accepted-generated', label: 'Accepted AI-generated', count: acceptedGenerated.length },
                 { id: 'sec-rules', label: 'Business rules', count: businessRules.length },
                 { id: 'sec-stories', label: 'User stories', count: userStories.length },
-                { id: 'sec-criteria', label: 'Acceptance criteria', count: acceptanceCriteria.length },
+                { id: 'sec-criteria', label: 'Acceptance criteria (user stories)', count: acceptanceCriteria.length },
               ])}
               {generation && (
                 <div className="alert alert-info req-alert" role="status" id="sec-generation-summary">
@@ -889,25 +1034,41 @@ export function RequirementWorkspace({
                   </div>
                 </div>
               )}
-              {functionalRequirements.length + nonFunctionalRequirements.length > 0 && (
+              {extractedFrs.length + extractedNfrs.length + extractedCriteria.length > 0 && (
                 <div className="req-part-heading" id="sec-extracted">
-                  <h3>Extracted requirements</h3>
+                  <h3>Requirements extracted from the SRS</h3>
                   <p>
-                    {extractedLine(requirementOrigins)} Each extracted requirement keeps its identifier from the source and links back to
-                    the passage it came from.
+                    {extractedLine(requirementOrigins)} Each extracted requirement keeps its identifier, wording, priority and category from
+                    the source and links back to the passage it came from.
                   </p>
                 </div>
               )}
-              {functionalRequirements.length > 0 && (
-                <ArtifactSection id="sec-functional" title="Functional Requirements" noun={['requirement', 'requirements']} items={functionalRequirements}
+              {extractedFrs.length > 0 && (
+                <ArtifactSection id="sec-functional" title="Functional Requirements Extracted from SRS" noun={['requirement', 'requirements']} items={extractedFrs}
                   groups={frGroups} groupEyebrow="Actor" reveal={reveal('sec-functional')} {...reviewProps} />
               )}
-              {nonFunctionalRequirements.length > 0 && (
-                <ArtifactSection id="sec-nonfunctional" title="Non-Functional Requirements" noun={['requirement', 'requirements']} items={nonFunctionalRequirements}
+              {extractedNfrs.length > 0 && (
+                <ArtifactSection id="sec-nonfunctional" title="Non-Functional Requirements Extracted from SRS" noun={['requirement', 'requirements']} items={extractedNfrs}
                   groups={nfrGroups} groupEyebrow="Category" reveal={reveal('sec-nonfunctional')} {...reviewProps} />
               )}
-              {suggestions.length > 0 && (
-                <SuggestedRequirementsSection groups={suggestionGroups} canDecide={canWrite} token={token} onChanged={onArtifactSaved} reveal={reveal('sec-suggested')} />
+              {extractedCriteria.length > 0 && (
+                <ArtifactSection id="sec-source-criteria" title="Acceptance Criteria Extracted from SRS" noun={['criterion', 'criteria']} items={extractedCriteria}
+                  reveal={reveal('sec-source-criteria')} {...reviewProps} />
+              )}
+              {(suggestions.length > 0 || (extractionStatus?.needsClarification.openQuestions ?? 0) > 0) && (
+                <SuggestedRequirementsSections
+                  sections={{ fr: generatedFr, nfr: generatedNfr, ac: generatedAc, unclear: unclearSuggestions }}
+                  groups={suggestionGroups}
+                  openQuestions={extractionStatus?.needsClarification.openQuestions ?? 0}
+                  canDecide={canWrite}
+                  token={token}
+                  onChanged={onArtifactSaved}
+                  reveal={reveal}
+                />
+              )}
+              {acceptedGenerated.length > 0 && (
+                <ArtifactSection id="sec-accepted-generated" title="Accepted AI-Generated Requirements" noun={['requirement', 'requirements']} items={acceptedGenerated}
+                  reveal={reveal('sec-accepted-generated')} {...reviewProps} />
               )}
               {businessRules.length > 0 && (
                 <ArtifactSection id="sec-rules" title="Business Rules" noun={['rule', 'rules']} items={businessRules}
@@ -918,7 +1079,7 @@ export function RequirementWorkspace({
                   groups={storyGroups} reveal={reveal('sec-stories')} {...reviewProps} onGenerateAcceptanceCriteria={onGenerateAcceptanceCriteria} />
               )}
               {acceptanceCriteria.length > 0 && (
-                <ArtifactSection id="sec-criteria" title="Acceptance Criteria" noun={['criterion', 'criteria']} items={acceptanceCriteria}
+                <ArtifactSection id="sec-criteria" title="Acceptance Criteria — generated for user stories" noun={['criterion', 'criteria']} items={acceptanceCriteria}
                   groups={criteriaGroups} reveal={reveal('sec-criteria')} {...reviewProps} />
               )}
             </>
@@ -1040,25 +1201,219 @@ function extractedLine(counts: { extracted: number; accepted: number; other: num
 }
 
 /**
- * v5 — AI-suggested requirements, apart from the extracted ones: pending functional and non-functional
- * suggestions to accept, edit or reject, then the decided ones (collapsed). Nothing here is a requirement
- * until accepted, and accepting adds a draft requirement that still needs review and approval.
+ * v6 — what the SRS states, what was extracted, what is still missing, what the AI generated to fill gaps
+ * and what still needs clarification, from GET .../extraction-status (no AI call).
  */
-function SuggestedRequirementsSection({
+function ExtractionSummary({ status }: { status: ExtractionStatus }) {
+  const rows = extractionRows(status);
+  const running = status.state === 'running';
+  return (
+    <div className={`alert alert-${running ? 'info' : status.missingIds.length === 0 ? 'success' : 'warning'} req-alert`} role="status" id="sec-extraction-summary">
+      {running ? <span className="btn-spinner" aria-hidden="true" /> : status.missingIds.length === 0 ? <IconCheckCircle width={16} height={16} /> : <IconAlert width={16} height={16} />}
+      <div>
+        <strong>{running ? 'Extraction is running for this SRS…' : 'Extraction from the SRS'}</strong>
+        {rows.map((row) => (
+          <p className="detail-row" key={row.key} data-row={row.key}>
+            <span className="detail-label">{row.label}</span>
+            <span className="detail-value">{row.value}</span>
+          </p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Additional-requirements workflow — after extraction: the question (with what was extracted and the gaps
+ * found), "nothing missing", the person's "no", generation in progress, a failure with Retry (extraction is
+ * not repeated), or what was generated. Nothing is generated unless the person presses "Yes".
+ */
+function AdditionalRequirementsPanel({
+  panel,
+  canDecide,
+  busy,
+  onGenerate,
+  onDecline,
+}: {
+  panel: AdditionalPanel;
+  canDecide: boolean;
+  busy: boolean;
+  onGenerate: () => void;
+  onDecline: () => void;
+}) {
+  if (panel.kind === 'hidden') return null;
+  const extractedList = (counts: Parameters<typeof kindCountLines>[0]) => (
+    <ul className="additional-counts">
+      {kindCountLines(counts).map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  );
+  const gapList = (gaps: Extract<AdditionalPanel, { kind: 'ask' }>['gaps']) =>
+    gaps.length > 0 && (
+      <ul className="additional-gaps">
+        {gaps.map((g) => (
+          <li key={`${g.kind}-${g.title}`}>
+            <strong>{g.title}</strong> — {g.detail}
+            {g.relatedIds.length > 0 && (
+              <span className="additional-gap-ids">
+                {' '}
+                ({g.relatedIds.slice(0, 10).join(', ')}
+                {g.relatedIds.length > 10 ? `, +${g.relatedIds.length - 10} more` : ''})
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    );
+
+  switch (panel.kind) {
+    case 'ask':
+      return (
+        <div className="alert alert-info req-alert additional-panel" role="region" aria-label="Additional requirements" id="sec-additional">
+          <IconSparkles width={16} height={16} />
+          <div>
+            <strong>Requirement extraction completed!</strong>
+            <p>We extracted:</p>
+            {extractedList(panel.extracted)}
+            <p>Our analysis identified additional requirements that may improve the completeness of your SRS:</p>
+            {gapList(panel.gaps)}
+            {canDecide ? (
+              <>
+                <p>
+                  <strong>Would you like AI-REAP to generate additional requirements?</strong> They are marked &ldquo;{AI_GENERATED_LABEL}&rdquo;,
+                  kept apart from the extracted requirements, and none is added until you accept it.
+                </p>
+                <div className="additional-actions">
+                  <button type="button" className="btn btn-primary btn-sm" onClick={onGenerate} disabled={busy}>
+                    Yes, Generate Additional Requirements
+                  </button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={onDecline} disabled={busy}>
+                    No, Continue with Extracted Requirements
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p>A Business Analyst can choose whether AI-REAP generates additional requirements.</p>
+            )}
+          </div>
+        </div>
+      );
+    case 'none_needed':
+      return (
+        <div className="alert alert-success req-alert additional-panel" role="status" id="sec-additional">
+          <IconCheckCircle width={16} height={16} />
+          <div>
+            <strong>Requirement extraction completed!</strong>
+            <p>We extracted:</p>
+            {extractedList(panel.extracted)}
+            <p>No additional requirements were identified. Your existing SRS requirements are ready for review.</p>
+          </div>
+        </div>
+      );
+    case 'declined':
+      return (
+        <div className="alert alert-info req-alert additional-panel" role="status" id="sec-additional">
+          <IconCheckCircle width={16} height={16} />
+          <div>
+            <strong>Continuing with the extracted requirements.</strong>
+            <p>No additional requirements were generated. The extracted requirements are ready for review.</p>
+            {canDecide && (
+              <div className="additional-actions">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={onGenerate} disabled={busy}>
+                  Generate additional requirements after all
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    case 'running':
+      return (
+        <div className="alert alert-info req-alert additional-panel" role="status" aria-live="polite" id="sec-additional">
+          <span className="btn-spinner" aria-hidden="true" />
+          <div>
+            <strong>Generating additional requirements…</strong>
+            <p>
+              AI-REAP is comparing the whole SRS with every extracted requirement to find what is genuinely missing. The extraction is not
+              repeated, and nothing that was extracted is changed.
+            </p>
+          </div>
+        </div>
+      );
+    case 'failed':
+      return (
+        <div className="alert alert-danger req-alert additional-panel" role="alert" id="sec-additional">
+          <IconAlert width={16} height={16} />
+          <div>
+            <strong>Additional requirement generation did not finish.</strong>
+            {panel.error && <p>{panel.error}</p>}
+            <p>Your extracted requirements are unchanged. Retrying only generates the additional requirements — the extraction is not repeated.</p>
+            {canDecide && (
+              <div className="additional-actions">
+                <button type="button" className="btn btn-primary btn-sm" onClick={onGenerate} disabled={busy}>
+                  Retry generation
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={onDecline} disabled={busy}>
+                  No, Continue with Extracted Requirements
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    case 'completed': {
+      const g = panel.generated;
+      const total = g.functional + g.nonFunctional + g.acceptanceCriteria;
+      return (
+        <div className="alert alert-info req-alert additional-panel" role="status" id="sec-additional">
+          <IconSparkles width={16} height={16} />
+          <div>
+            <strong>Additional requirements generated</strong>
+            <p>
+              {total === 0
+                ? 'The AI found nothing genuinely missing beyond the extracted requirements.'
+                : `${g.functional} functional · ${g.nonFunctional} non-functional · ${g.acceptanceCriteria} acceptance criteria, marked "${AI_GENERATED_LABEL}" and listed below, apart from the extracted requirements. Accept, edit or reject each one.`}
+            </p>
+            {canDecide && (
+              <div className="additional-actions">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={onGenerate} disabled={busy}>
+                  Check again for missing requirements
+                </button>
+                <span className="additional-note">Suggestions already made (accepted, rejected or pending) are never added again.</span>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+  }
+}
+
+/**
+ * Additional AI-generated requirements, apart from the extracted ones and marked as not stated in the SRS:
+ * functional, non-functional and acceptance criteria awaiting a decision (accept, edit or reject), then the
+ * requirements needing clarification (suggestions that question a stated requirement, and open clarification
+ * questions), then those not added (already covered) and the decided ones. Nothing here is a requirement until
+ * accepted, and accepting adds a draft requirement that still needs review and approval.
+ */
+function SuggestedRequirementsSections({
+  sections,
   groups,
+  openQuestions,
   canDecide,
   token,
   onChanged,
   reveal,
 }: {
+  sections: { fr: ArtifactSummary[]; nfr: ArtifactSummary[]; ac: ArtifactSummary[]; unclear: ArtifactSummary[] };
   groups: ReturnType<typeof splitSuggestions>;
+  openQuestions: number;
   canDecide: boolean;
   token: string | null;
   onChanged: () => void;
-  reveal: DisclosureRequest | null;
+  reveal: (id: string) => DisclosureRequest | null;
 }) {
-  const pendingFr = groups.pending.filter(isFunctionalSuggestion);
-  const pendingNfr = groups.pending.filter((s) => !isFunctionalSuggestion(s));
   const decided = [...groups.accepted, ...groups.rejected];
   const list = (items: ArtifactSummary[]) => (
     <ul className="artifact-list">
@@ -1067,39 +1422,66 @@ function SuggestedRequirementsSection({
       ))}
     </ul>
   );
+  const generatedSection = (id: string, title: string, items: ArtifactSummary[], what: string) =>
+    items.length > 0 && (
+      <CollectionSection
+        id={id}
+        title={title}
+        count={items.length}
+        summary={`${AI_GENERATED_LABEL} · awaiting decision`}
+        description={`${what} The AI proposes these where the SRS seems to leave a gap; each says why, and what the SRS does say. None is a requirement until a Business Analyst accepts it — accepting adds it as a draft that is reviewed and approved like any other.`}
+        bulkControls={items.length > 1}
+        reveal={reveal(id)}
+      >
+        {list(items)}
+      </CollectionSection>
+    );
   return (
-    <CollectionSection
-      id="sec-suggested"
-      title="AI-Suggested Requirements"
-      count={groups.pending.length}
-      summary={`${groups.pending.length} awaiting decision · ${groups.covered.length} already covered · ${groups.accepted.length} accepted · ${groups.rejected.length} rejected`}
-      description="Not stated in the source. The AI proposes these where the source seems to leave a gap; each says why, and what the source does say. None is a requirement until a Business Analyst accepts it — accepting adds it as a draft that is reviewed and approved like any other."
-      bulkControls
-      reveal={reveal}
-    >
-      <CollectionGroups>
-        <CollectionGroup eyebrow="Awaiting decision" label="Suggested functional requirements" count={pendingFr.length}
-          countLabel={plural(pendingFr.length, 'suggestion', 'suggestions')} emptyLabel="None" defaultOpen>
-          {list(pendingFr)}
-        </CollectionGroup>
-        <CollectionGroup eyebrow="Awaiting decision" label="Suggested non-functional requirements" count={pendingNfr.length}
-          countLabel={plural(pendingNfr.length, 'suggestion', 'suggestions')} emptyLabel="None" defaultOpen>
-          {list(pendingNfr)}
-        </CollectionGroup>
-        {groups.covered.length > 0 && (
-          <CollectionGroup eyebrow="Not added" label="Already covered by a requirement" count={groups.covered.length}
-            countLabel={plural(groups.covered.length, 'suggestion', 'suggestions')} summary="Dismiss, or accept anyway">
-            {list(groups.covered)}
-          </CollectionGroup>
-        )}
-        {decided.length > 0 && (
-          <CollectionGroup eyebrow="Decided" label="Accepted and rejected suggestions" count={decided.length}
-            countLabel={plural(decided.length, 'suggestion', 'suggestions')}>
-            {list(decided)}
-          </CollectionGroup>
-        )}
-      </CollectionGroups>
-    </CollectionSection>
+    <>
+      <div className="req-part-heading" id="sec-suggested">
+        <h3>Additional AI-generated requirements</h3>
+        <p>{AI_GENERATED_LABEL}. Kept separate from the requirements extracted from the SRS, which they never change.</p>
+      </div>
+      {generatedSection('sec-generated-fr', 'Additional AI-Generated Functional Requirements', sections.fr, 'Capabilities the SRS implies but does not state.')}
+      {generatedSection('sec-generated-nfr', 'Additional AI-Generated Non-Functional Requirements', sections.nfr, 'Quality attributes the SRS does not cover.')}
+      {generatedSection('sec-generated-ac', 'Additional AI-Generated Acceptance Criteria', sections.ac, 'Checks for stated requirements that no acceptance criterion verifies.')}
+      {(sections.unclear.length > 0 || openQuestions > 0) && (
+        <CollectionSection
+          id="sec-needs-clarification"
+          title="Requirements Needing Clarification"
+          count={sections.unclear.length + openQuestions}
+          summary={`${sections.unclear.length} unclear requirement${sections.unclear.length === 1 ? '' : 's'} · ${openQuestions} open clarification question${openQuestions === 1 ? '' : 's'}`}
+          description="Stated requirements the AI found ambiguous, incomplete, conflicting or not testable as written, each with a proposed rewording to accept, edit or reject. Open clarification questions are answered in the Clarify step."
+          reveal={reveal('sec-needs-clarification')}
+        >
+          {sections.unclear.length > 0 ? list(sections.unclear) : <p className="muted">No AI-generated rewording to review.</p>}
+        </CollectionSection>
+      )}
+      {groups.covered.length + decided.length > 0 && (
+        <CollectionSection
+          id="sec-generated-reviewed"
+          title="AI-Generated — Not Added or Decided"
+          count={groups.covered.length + decided.length}
+          summary={`${groups.covered.length} already covered · ${groups.accepted.length} accepted · ${groups.rejected.length} rejected`}
+          reveal={reveal('sec-generated-reviewed')}
+        >
+          <CollectionGroups>
+            {groups.covered.length > 0 && (
+              <CollectionGroup eyebrow="Not added" label="Already covered by an extracted requirement" count={groups.covered.length}
+                countLabel={plural(groups.covered.length, 'suggestion', 'suggestions')} summary="Dismiss, or accept anyway">
+                {list(groups.covered)}
+              </CollectionGroup>
+            )}
+            {decided.length > 0 && (
+              <CollectionGroup eyebrow="Decided" label="Accepted and rejected suggestions" count={decided.length}
+                countLabel={plural(decided.length, 'suggestion', 'suggestions')}>
+                {list(decided)}
+              </CollectionGroup>
+            )}
+          </CollectionGroups>
+        </CollectionSection>
+      )}
+    </>
   );
 }
 

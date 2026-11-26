@@ -23,6 +23,7 @@ const TYPE_NAMES: Record<number, [singular: string, plural: string]> = {
   10: ['Test Case', 'Test Cases'],
   11: ['Business Objective', 'Business Objectives'],
   12: ['AI-Suggested Requirement', 'AI-Suggested Requirements'],
+  13: ['SRS Acceptance Criterion', 'SRS Acceptance Criteria'],
 };
 
 export function artifactTypeName(type: number, plural = false): string {

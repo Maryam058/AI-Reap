@@ -228,15 +228,35 @@ public static partial class SourceChunker
             return false;
         }
 
+        // A PDF table header whose first column is "#" ("# Check Covers") is a row of column names, not a
+        // markdown heading: it sits inside its section ("6. Acceptance criteria").
+        if (TraceTableHeader().IsMatch(trimmed))
+        {
+            return false;
+        }
+
         if (MarkdownHeading().IsMatch(trimmed) || NamedSection().IsMatch(trimmed))
         {
             return true;
         }
 
-        // "3.2 Leave approval" - but not a numbered requirement sentence "3. Users must log in."
-        if (NumberedHeading().IsMatch(trimmed) && !trimmed.EndsWith('.'))
+        // A table cell of nothing but requirement IDs ("FR-PDE-01", a Covers cell "GUI-SH-01–03",
+        // "GUI-VS-01–03, 14") has no lower-case letters but is not a heading; nor is a requirement row that
+        // starts with its ID and ends in a colon ("GUI-SH-04 Each screen shall have a Style popover with:").
+        if (SrsIdExtractor.IsIdOnlyLine(trimmed) || (SrsIdExtractor.StartsWithId(trimmed) && trimmed.EndsWith(':')))
         {
-            return true;
+            return false;
+        }
+
+        // "3.2 Leave approval" - but not a numbered requirement sentence "3. Users must log in.", nor a
+        // wrapped line that starts with a measurement ("760 px high, with the map on the right", "15 rows a
+        // page"): a heading's title does not start lower-case, and section numbers do not reach 100.
+        var numbered = NumberedHeading().Match(trimmed);
+        if (numbered.Success && !trimmed.EndsWith('.'))
+        {
+            var title = trimmed[numbered.Groups["title"].Index..];
+            var topLevel = numbered.Groups["num"].Value.Split('.')[0];
+            return !char.IsLower(title[0]) && !(topLevel.Length >= 3 && !numbered.Groups["num"].Value.Contains('.'));
         }
 
         // "LEAVE APPROVAL" or "Functional requirements:"
@@ -261,6 +281,10 @@ public static partial class SourceChunker
     [GeneratedRegex(@"^(?:section|chapter|part|appendix|module)\s+[0-9IVXLA-Z]+\b", RegexOptions.IgnoreCase)]
     private static partial Regex NamedSection();
 
-    [GeneratedRegex(@"^\d+(?:\.\d+)*\.?\s+\S")]
+    [GeneratedRegex(@"^(?<num>\d+(?:\.\d+)*)\.?\s+(?<title>\S)")]
     private static partial Regex NumberedHeading();
+
+    // "# Check Covers", "# Scenario Expected result Verifies": "#" then column names ending in a trace column.
+    [GeneratedRegex(@"^#\s+\S.*\s(?:Covers|Verifies|Validates|Satisfies|Traces to)$")]
+    private static partial Regex TraceTableHeader();
 }

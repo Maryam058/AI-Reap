@@ -22,13 +22,17 @@ public static class RequirementProvenanceFields
 {
     public const string Srs = "srs", Clarification = "clarification", AcceptedSuggestion = "accepted_suggestion";
 
+    // v6 adds OriginalCategory (NFR) and, for requirement-level acceptance criteria, Covers / CoversSourceIds.
     private static readonly string[] Keys =
-        ["Provenance", "OriginalId", "OriginalText", "OriginalPriority", "OriginalPassage", "SuggestedFromId", "SuggestedFromCode"];
+    [
+        "Provenance", "OriginalId", "OriginalText", "OriginalPriority", "OriginalPassage", "SuggestedFromId", "SuggestedFromCode",
+        "OriginalCategory", "Covers", "CoversSourceIds"
+    ];
 
     public static readonly IReadOnlyList<string> SourceTextKeys = ["OriginalText", "OriginalPassage"];
 
     public static bool Applies(ArtifactType type) =>
-        type is ArtifactType.FunctionalRequirement or ArtifactType.NonFunctionalRequirement;
+        type is ArtifactType.FunctionalRequirement or ArtifactType.NonFunctionalRequirement or ArtifactType.RequirementAcceptanceCriterion;
 
     // Whether this edit touches provenance at all: the previous version has some, or the client sent some.
     public static bool Involved(string previousJson, JsonObject edited) =>

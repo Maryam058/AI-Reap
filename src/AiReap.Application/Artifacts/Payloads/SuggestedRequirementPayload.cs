@@ -14,14 +14,16 @@ namespace AiReap.Application.Artifacts.Payloads;
 // are server-owned (SuggestedRequirementService.KeepOnEdit).
 public class SuggestedRequirementPayload
 {
-    public const string Functional = "Functional", NonFunctional = "NonFunctional";
+    // v6 — AcceptanceCriterion: a suggested requirement-level acceptance criterion; RelatedSourceIds are the
+    // requirements it would verify, and accepting it creates a RequirementAcceptanceCriterion.
+    public const string Functional = "Functional", NonFunctional = "NonFunctional", AcceptanceCriterion = "AcceptanceCriterion";
 
     // Gap kinds (the model's, normalised; anything else is "missing_capability"). "derived" and
     // "assumption" are set by the server for a requirement the model listed as stated but classified as
     // inferred from the source or depending on an unanswered question (RequirementGenerationService).
     public static readonly IReadOnlyList<string> GapTypes =
     [
-        "missing_capability", "nfr_gap", "incomplete", "untestable", "ambiguous", "conflicting", "objective_implied",
+        "missing_capability", "nfr_gap", "missing_acceptance", "incomplete", "untestable", "ambiguous", "conflicting", "objective_implied",
         "derived", "assumption"
     ];
 

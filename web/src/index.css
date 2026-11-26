@@ -611,6 +611,35 @@ pre {
   margin-bottom: 1rem;
 }
 
+/* Additional-requirements workflow: the question after extraction (counts, gaps found, Yes / No). */
+.additional-panel p {
+  margin: 0.35rem 0 0;
+}
+
+.additional-counts,
+.additional-gaps {
+  margin: 0.3rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.additional-gaps li + li {
+  margin-top: 0.2rem;
+}
+
+.additional-gap-ids,
+.additional-note {
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+
+.additional-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.65rem;
+}
+
 /* ---- Intake ---- */
 
 .req-intake {

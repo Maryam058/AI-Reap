@@ -27,6 +27,8 @@ public class RequirementSourcesController : ControllerBase
     private readonly IRequirementQualityService _qualityService;
     private readonly IDocumentTextExtractor _textExtractor;
     private readonly IAiPlanService _aiPlanService;
+    private readonly IExtractionStatusService? _extractionStatus;
+    private readonly IAdditionalRequirementService? _additional;
 
     public RequirementSourcesController(
         IRequirementSourceService sources,
@@ -37,8 +39,12 @@ public class RequirementSourcesController : ControllerBase
         IBusinessRuleService businessRuleService,
         IRequirementQualityService qualityService,
         IDocumentTextExtractor textExtractor,
-        IAiPlanService aiPlanService)
+        IAiPlanService aiPlanService,
+        IExtractionStatusService? extractionStatus = null,
+        IAdditionalRequirementService? additional = null)
     {
+        _extractionStatus = extractionStatus;
+        _additional = additional;
         _sources = sources;
         _analysisService = analysisService;
         _clarificationService = clarificationService;
@@ -237,6 +243,17 @@ public class RequirementSourcesController : ControllerBase
         return coverage is null ? NotFound() : Ok(coverage);
     }
 
+    // v6 — what the SRS states (FR / NFR / AC by ID), what was extracted, what is missing, what the AI
+    // suggested and what still needs clarification, and whether extraction should start by itself.
+    // Read-only, no AI call.
+    [HttpGet("api/requirement-sources/{id:guid}/extraction-status")]
+    public async Task<ActionResult<ExtractionStatus>> GetExtractionStatus(Guid id, CancellationToken cancellationToken)
+    {
+        if (_extractionStatus is null) return NotFound();
+        var status = await _extractionStatus.GetAsync(id, cancellationToken);
+        return status is null ? NotFound() : Ok(status);
+    }
+
     // §7/§8 — analyze the raw source and raise clarification questions for material unresolved issues.
     // Returns the stored analysis (no AI call) when the source has one; ?regenerate=true analyses again,
     // adding only questions that are not already saved.
@@ -309,6 +326,42 @@ public class RequirementSourcesController : ControllerBase
         try
         {
             return Ok(await _requirementGenerationService.GenerateAsync(id, cancellationToken));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    // Additional-requirements workflow — only on a person's request, after extraction: generates missing
+    // FR / NFR / acceptance criteria as AI suggestions (never requirements) without repeating the extraction.
+    // A retry after a failure, or a second request, never duplicates a suggestion. 409 before extraction has
+    // finished, or while extraction or another generation is running.
+    [HttpPost("api/requirement-sources/{id:guid}/additional-requirements/generate")]
+    [Authorize(Roles = WriterRoles)]
+    public async Task<ActionResult<GenerateAdditionalRequirementsResult>> GenerateAdditionalRequirements(Guid id, CancellationToken cancellationToken)
+    {
+        if (_additional is null) return NotFound();
+        try
+        {
+            return Ok(await _additional.GenerateAdditionalAsync(id, cancellationToken));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    // "No, continue with the extracted requirements": records the decision; nothing is generated.
+    [HttpPost("api/requirement-sources/{id:guid}/additional-requirements/decline")]
+    [Authorize(Roles = WriterRoles)]
+    public async Task<IActionResult> DeclineAdditionalRequirements(Guid id, CancellationToken cancellationToken)
+    {
+        if (_additional is null) return NotFound();
+        try
+        {
+            await _additional.DeclineAdditionalAsync(id, cancellationToken);
+            return NoContent();
         }
         catch (KeyNotFoundException)
         {

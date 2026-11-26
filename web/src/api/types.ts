@@ -165,6 +165,7 @@ export const ARTIFACT_TYPE_LABELS: Record<number, string> = {
   10: 'TestCase',
   11: 'BusinessObjective',
   12: 'SuggestedRequirement',
+  13: 'RequirementAcceptanceCriterion',
 };
 
 export const ARTIFACT_TYPE_VALUES = {
@@ -182,6 +183,9 @@ export const ARTIFACT_TYPE_VALUES = {
   BusinessObjective: 11,
   // AI-suggested FR/NFR, kept apart from the requirements until a person accepts it (RequirementGeneration-v5).
   SuggestedRequirement: 12,
+  // v6 — an acceptance criterion at the requirement level: stated in the SRS (extracted with its ID, words and
+  // Covers IDs) or an accepted AI suggestion. Never a user-story criterion (4), never an FR/NFR.
+  RequirementAcceptanceCriterion: 13,
 } as const;
 
 export const ARTIFACT_STATUS = {
@@ -414,6 +418,19 @@ export interface RequirementProvenanceData {
   suggestedFromCode?: string | null;
   sourceIds?: string[];
   sourceSection?: string | null;
+  // v6 (NFR) — the category exactly as the source writes it, when it differs from the normalised category.
+  originalCategory?: string | null;
+}
+
+// v6 — ArtifactType 13. Provenance 'srs': extracted as the source states it (originalId "AC-04", originalText,
+// covers as written "GUI-VS-01–03, 14", coversSourceIds expanded); 'accepted_suggestion': an accepted AI suggestion.
+export interface RequirementAcceptanceCriterionData extends RequirementProvenanceData {
+  description?: string | null;
+  coversSourceIds?: string[];
+  covers?: string | null;
+  requirementOrigin?: string | null;
+  evidence?: EvidenceQuote[];
+  evidenceStatus?: 'verified' | 'unverified' | 'none' | null;
 }
 
 // v5 — ArtifactType 12. status: 0 = awaiting a decision, 3 = accepted (acceptedArtifactCode is the FR/NFR
@@ -421,6 +438,7 @@ export interface RequirementProvenanceData {
 export type SuggestionGapType =
   | 'missing_capability'
   | 'nfr_gap'
+  | 'missing_acceptance'
   | 'incomplete'
   | 'untestable'
   | 'ambiguous'
@@ -439,7 +457,7 @@ export interface SuggestionOverlap {
 }
 
 export interface SuggestedRequirementData {
-  requirementType: 'Functional' | 'NonFunctional';
+  requirementType: 'Functional' | 'NonFunctional' | 'AcceptanceCriterion';
   description?: string | null;
   actor?: string | null;
   preconditions?: string | null;
@@ -827,6 +845,73 @@ export interface GenerateRequirementsResult {
   coveredSuggestions?: number;
   // "wording", or "wording and meaning (<embedding model>)".
   suggestionComparison?: string | null;
+  // v6 — acceptance criteria the source states, extracted by this run; skipped = already extracted; unsaved =
+  // listed but not verifiable, or an ID the source files as a requirement; listedAsRequirements = FR/NFR the
+  // model listed whose own ID is a criterion in the source (saved as criteria instead). Absent before v6.
+  acceptanceCriteria?: ArtifactSummary[];
+  skippedAcceptanceCriteria?: number;
+  unsavedAcceptanceCriteria?: number;
+  acceptanceCriteriaListedAsRequirements?: number;
+  // v7 — extraction never generates (suggestedRequirements is empty): items the model listed that the SRS does
+  // not state are not saved; this counts them. Absent before v7.
+  notStatedItems?: number;
+}
+
+// Additional-requirements workflow — a gap the deterministic analysis found after extraction (no AI).
+export type RequirementGapKind = 'missing_acceptance' | 'nfr_gap' | 'objective_uncovered';
+export interface RequirementGap {
+  kind: RequirementGapKind;
+  title: string;
+  detail: string;
+  relatedIds: string[];
+}
+
+// POST /api/requirement-sources/{id}/additional-requirements/generate — only on the person's request.
+export interface GenerateAdditionalRequirementsResult {
+  suggestedRequirements: ArtifactSummary[];
+  skippedSuggestions: number;
+  coveredSuggestions: number;
+  suggestionComparison: string;
+  gaps: RequirementGap[];
+}
+
+export type AdditionalGenerationState =
+  | 'not_available'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'declined'
+  | 'none_needed'
+  | 'awaiting_decision';
+
+// v6 — GET /api/requirement-sources/{id}/extraction-status. Read-only; no AI call.
+export type ExtractionState = 'not_started' | 'running' | 'completed';
+export type SourceItemKind = 'functional' | 'non_functional' | 'acceptance_criterion' | 'other';
+export interface ExtractionKindCounts {
+  functional: number;
+  nonFunctional: number;
+  acceptanceCriteria: number;
+  total: number;
+}
+export interface ExtractionStatus {
+  state: ExtractionState;
+  lastRunAt: string | null;
+  promptTemplateVersion: string | null;
+  analysisDone: boolean;
+  // The analysis is done, extraction never ran and nothing is saved for the source: start it by itself, once.
+  autoExtract: boolean;
+  // What the SRS states (by requirement ID, found without AI) and what was extracted from it.
+  present: ExtractionKindCounts;
+  extracted: ExtractionKindCounts;
+  otherIds: number;
+  missingIds: string[];
+  ids: { id: string; kind: SourceItemKind; section: string | null; extracted: boolean; artifactCode: string | null }[];
+  suggestions: { pending: number; alreadyCovered: number; accepted: number; rejected: number; pendingFunctional: number; pendingNonFunctional: number; pendingAcceptanceCriteria: number };
+  needsClarification: { openQuestions: number; unclearRequirementSuggestions: number; total: number };
+  // Additional-requirements workflow (absent from older API versions): the gap analysis after extraction, and
+  // where the person is - asked, declined, generating, generated or failed (retry). generated: all suggestions.
+  gapAnalysis?: { state: 'not_run' | 'completed'; gaps: RequirementGap[]; hasGaps: boolean };
+  additionalGeneration?: { state: AdditionalGenerationState; lastRunAt: string | null; decidedAt: string | null; generated: ExtractionKindCounts };
 }
 
 // P0-4 — GET /api/requirement-sources/{id}/source-id-coverage (refused to a user who may not read raw

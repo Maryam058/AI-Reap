@@ -82,10 +82,16 @@ public class RequirementExtractionTests
             return w;
         }
 
+        // Extraction only (v7: it never generates).
         public Task<GenerateRequirementsResult> GenerateAsync(string response) =>
             new RequirementGenerationService(new ScriptedAiChatClient(response), Db, new OfflineCurrentUser(), new AllowAllProjectAccess(),
                     new NoDocumentsRetriever(), new BatchModeOff(), NullLogger<RequirementGenerationService>.Instance)
                 .GenerateAsync(Source.Id);
+
+        // The whole workflow: extraction with the response's requirement lists, then - the person said yes -
+        // additional-requirements generation with its suggestedRequirements, as one result for the assertions.
+        public Task<GenerateRequirementsResult> ExtractAndGenerateAsync(string response, IEmbeddingClient? embeddings = null) =>
+            RunWorkflowAsync(this, response, embeddings);
 
         public SuggestedRequirementService Suggestions(ICurrentUser? user = null) =>
             new(Db, user ?? new User("ba-2", Roles.BusinessAnalyst), new AllowAllProjectAccess());
@@ -112,6 +118,28 @@ public class RequirementExtractionTests
     }
 
     private static readonly JsonSerializerOptions Read = new() { PropertyNameCaseInsensitive = true };
+
+    private static RequirementGenerationService Service(World w, string response, IEmbeddingClient? embeddings = null) =>
+        new(new ScriptedAiChatClient(response), w.Db, new OfflineCurrentUser(), new AllowAllProjectAccess(),
+            new NoDocumentsRetriever(), new BatchModeOff(), NullLogger<RequirementGenerationService>.Instance, embeddings);
+
+    // Only the suggestions of a scripted response, as the additional-requirements call returns them.
+    private static string SuggestionsOnly(string response) =>
+        new JsonObject { ["suggestedRequirements"] = JsonNode.Parse(response)!["suggestedRequirements"]?.DeepClone() ?? new JsonArray() }.ToJsonString();
+
+    private static async Task<GenerateRequirementsResult> RunWorkflowAsync(World w, string response, IEmbeddingClient? embeddings)
+    {
+        var extracted = await Service(w, response, embeddings).GenerateAsync(w.Source.Id);
+        Assert.Empty(extracted.SuggestedRequirements); // extraction never generates
+        var additional = await Service(w, SuggestionsOnly(response), embeddings).GenerateAdditionalAsync(w.Source.Id);
+        return extracted with
+        {
+            SuggestedRequirements = additional.SuggestedRequirements,
+            SkippedSuggestions = additional.SkippedSuggestions,
+            CoveredSuggestions = additional.CoveredSuggestions,
+            SuggestionComparison = additional.SuggestionComparison
+        };
+    }
 
     private static FunctionalRequirementPayload Fr(Artifact a) => JsonSerializer.Deserialize<FunctionalRequirementPayload>(a.DataJson, Read)!;
     private static NonFunctionalRequirementPayload Nfr(Artifact a) => JsonSerializer.Deserialize<NonFunctionalRequirementPayload>(a.DataJson, Read)!;
@@ -201,11 +229,11 @@ public class RequirementExtractionTests
         // Every defined FR/NFR ID is covered; the business rule ID BR-PDE-01 is not a requirement and was not extracted.
         Assert.DoesNotContain(frs, a => Fr(a).SourceIds.Contains("BR-PDE-01"));
         Assert.Empty(result.SuggestedRequirements);
-        Assert.Equal("RequirementGeneration-v5", InMemoryAiReapDb.Rows(w.Db.AIExecutions).Select(e => e.PromptTemplateVersion).Distinct().Single());
+        Assert.Equal("RequirementGeneration-v7", InMemoryAiReapDb.Rows(w.Db.AIExecutions).Select(e => e.PromptTemplateVersion).Distinct().Single());
     }
 
     [Fact]
-    public async Task The_v5_prompt_asks_to_extract_first_and_to_suggest_separately()
+    public async Task The_v7_prompt_only_extracts_and_the_additional_prompt_only_suggests()
     {
         var w = World.With(DocxTableSrs);
         var ai = new ScriptedAiChatClient(DocxResponse());
@@ -213,10 +241,19 @@ public class RequirementExtractionTests
             new BatchModeOff(), NullLogger<RequirementGenerationService>.Instance).GenerateAsync(w.Source.Id);
 
         var system = Assert.Single(ai.Prompts).System;
-        Assert.Contains("EXTRACT the requirements it states, then SUGGEST missing ones separately", system);
+        Assert.Contains("EXTRACT the requirements it states. Do not suggest or add any.", system);
         Assert.Contains("split, merge or repeat one", string.Join(' ', system.Split((char[])['\r', '\n', ' '], StringSplitOptions.RemoveEmptyEntries)));
-        Assert.Contains("\"suggestedRequirements\"", system);
-        Assert.Contains("Never suggest what an extracted requirement covers", system);
+        Assert.DoesNotContain("suggestedRequirements", system);
+        Assert.DoesNotContain("SUGGEST", system);
+        Assert.Contains("\"statedAcceptanceCriteria\"", system);
+        Assert.DoesNotContain("acceptanceCriteria", system); // the user-story stage's routing key (StubAiChatClient)
+
+        var additional = RequirementGenerationService.AdditionalSystemPrompt;
+        Assert.Contains("\"suggestedRequirements\"", additional);
+        Assert.Contains("Never repeat or paraphrase a listed item or an earlier suggestion", additional);
+        Assert.Contains("never invent business rules", additional);
+        Assert.DoesNotContain("functionalRequirements", additional); // StubAiChatClient routes on it
+        Assert.DoesNotContain("acceptanceCriteria", additional);
     }
 
     // ---- 2. requirements in PDF tables and paragraphs -------------------------------------------
@@ -299,9 +336,9 @@ public class RequirementExtractionTests
     {
         var w = World.With(DocxTableSrs);
         var suggestion = Suggestion("Audit trail of dashboard exports", "Functional", "Exports of patient data are not audited.");
-        await w.GenerateAsync(DocxResponse(new JsonArray(suggestion.DeepClone())));
+        await w.ExtractAndGenerateAsync(DocxResponse(new JsonArray(suggestion.DeepClone())));
 
-        var again = await w.GenerateAsync(DocxResponse(
+        var again = await w.ExtractAndGenerateAsync(DocxResponse(
             new JsonArray(Suggestion("Audit dashboard exports", "Functional", "Exports should leave an audit trail.",
                 description: "Audit trail of dashboard exports")),
             fr1Title: "Show the enrolment dashboard", fr2Title: "PDF export of the grid"));
@@ -350,7 +387,7 @@ public class RequirementExtractionTests
     // ---- 4. inferences are suggestions, never requirements -----------------------------------------
 
     [Fact]
-    public async Task Assumed_and_inferred_items_listed_as_requirements_are_saved_as_suggestions_awaiting_a_decision()
+    public async Task Assumed_and_inferred_items_listed_as_requirements_are_not_saved_and_extraction_generates_nothing()
     {
         var w = World.With(DocxTableSrs);
 
@@ -359,17 +396,12 @@ public class RequirementExtractionTests
             FrItem("Dashboard grid", "FR-PDE-01", Fr1),
             FrItem("Bulk delete enrolments", null, null, origin: "assumed", note: "Not stated; assumed useful."),
             FrItem("Remember grid sort order", null, null, origin: "derived")
-        ]));
+        ], suggestions: new JsonArray(Suggestion("Audit exports", "Functional", "Not audited."))));
 
         Assert.Single(w.Of(ArtifactType.FunctionalRequirement)); // only the stated one is a requirement
-        var suggestions = w.Of(ArtifactType.SuggestedRequirement);
-        Assert.Equal(["Bulk delete enrolments", "Remember grid sort order"], suggestions.Select(s => s.Title));
-        Assert.Equal(["assumption", "derived"], suggestions.Select(s => Sug(s).GapType));
-        Assert.Equal("Not stated; assumed useful.", Sug(suggestions[0]).Reason);
-        Assert.Equal("Inferred from the source, which does not state it as a requirement.", Sug(suggestions[1]).Reason);
-        Assert.All(suggestions, s => Assert.Equal(ArtifactStatus.AiGenerated, s.Status));
-        Assert.All(suggestions, s => Assert.StartsWith("SUG-", s.Code));
-        Assert.Equal(2, result.SuggestedRequirements.Count);
+        Assert.Empty(w.Of(ArtifactType.SuggestedRequirement)); // v7: nothing is generated without the person asking
+        Assert.Empty(result.SuggestedRequirements);
+        Assert.Equal(2, result.NotStatedItems);
 
         // Nothing downstream sees them: coverage counts FR/NFR only.
         Assert.Equal(SourceIdCoverage.Incomplete, result.SourceIdCoverage!.Status);
@@ -407,7 +439,7 @@ public class RequirementExtractionTests
     {
         var w = World.With(DocxTableSrs);
 
-        var result = await w.GenerateAsync(DocxResponse(new JsonArray(
+        var result = await w.ExtractAndGenerateAsync(DocxResponse(new JsonArray(
             Suggestion("Export dashboard grid to PDF", "Functional", "Users need a PDF export.",
                 description: "An authorized user can export the dashboard grid as a PDF file."),
             Suggestion("Define a measurable export time", "NonFunctional", "FR-PDE-02 gives no time limit, so it cannot be tested.",
@@ -444,12 +476,12 @@ public class RequirementExtractionTests
     public async Task A_rejected_suggestion_is_not_offered_again()
     {
         var w = World.With(DocxTableSrs);
-        await w.GenerateAsync(DocxResponse(new JsonArray(Suggestion("Session timeout", "NonFunctional", "No timeout is stated.", category: "Security",
+        await w.ExtractAndGenerateAsync(DocxResponse(new JsonArray(Suggestion("Session timeout", "NonFunctional", "No timeout is stated.", category: "Security",
             description: "Sessions end after 20 minutes of inactivity."))));
         var suggestion = Assert.Single(w.Of(ArtifactType.SuggestedRequirement));
         await w.Suggestions().RejectAsync(suggestion.Id, new RejectSuggestionRequest("Handled by the identity provider", suggestion.CurrentVersion));
 
-        var again = await w.GenerateAsync(DocxResponse(new JsonArray(Suggestion("Inactivity timeout", "NonFunctional", "Sessions should time out.",
+        var again = await w.ExtractAndGenerateAsync(DocxResponse(new JsonArray(Suggestion("Inactivity timeout", "NonFunctional", "Sessions should time out.",
             category: "Security", description: "Sessions end after 20 minutes of inactivity."))));
 
         Assert.Empty(again.SuggestedRequirements);
@@ -463,7 +495,7 @@ public class RequirementExtractionTests
     {
         var w = World.With("Vision\nWe want to reduce missed appointments across our clinics.\n");
 
-        var result = await w.GenerateAsync(Response([], suggestions: new JsonArray(
+        var result = await w.ExtractAndGenerateAsync(Response([], suggestions: new JsonArray(
             Suggestion("Appointment reminders", "Functional", "The vision to reduce missed appointments implies reminders.", gapType: "objective_implied",
                 evidence: new JsonArray(Quote("srs", "We want to reduce missed appointments across our clinics"))))));
 
@@ -478,7 +510,7 @@ public class RequirementExtractionTests
     {
         var w = World.With(PdfTableSrs);
 
-        await w.GenerateAsync(Response(
+        await w.ExtractAndGenerateAsync(Response(
             [FrItem("Nurse profile", "VS-02", "Each nurse shall have a name, base location, shift start and end, skills and an on-duty flag.")],
             suggestions: new JsonArray(Suggestion("Validate shift times", "Functional", "VS-02 does not say what happens when a shift ends before it starts.",
                 gapType: "incomplete", related: Strings("VS-02", "VS-99"),
@@ -493,7 +525,7 @@ public class RequirementExtractionTests
     {
         var w = World.With(ConflictingSrs);
 
-        await w.GenerateAsync(Response(
+        await w.ExtractAndGenerateAsync(Response(
             [
                 FrItem("Inactivity logout", "REQ-1", "Users shall be logged out after 15 minutes of inactivity."),
                 FrItem("All-day session", "REQ-2", "Users shall stay signed in for the whole working day without logging in again.")
@@ -527,7 +559,7 @@ public class RequirementExtractionTests
     public async Task Accepting_a_suggestion_adds_a_draft_requirement_authored_by_the_accepter_and_never_approves_it()
     {
         var w = World.With(DocxTableSrs);
-        await w.GenerateAsync(DocxResponse(new JsonArray(Suggestion("Audit dashboard exports", "Functional", "Exports of patient data are not audited.",
+        await w.ExtractAndGenerateAsync(DocxResponse(new JsonArray(Suggestion("Audit dashboard exports", "Functional", "Exports of patient data are not audited.",
             description: "Every export of the dashboard grid is recorded in the audit log.",
             evidence: new JsonArray(Quote("srs", "export the dashboard grid as a PDF file", "FR-PDE-02"), Quote("srs", "words that are nowhere in the source at all"))))));
         var suggestion = Assert.Single(w.Of(ArtifactType.SuggestedRequirement));
@@ -559,7 +591,7 @@ public class RequirementExtractionTests
     public async Task A_suggestion_cannot_be_approved_through_the_status_endpoint_and_rejecting_needs_a_reason()
     {
         var w = World.With(DocxTableSrs);
-        await w.GenerateAsync(DocxResponse(new JsonArray(Suggestion("Session timeout", "NonFunctional", "No timeout.", category: "Security"))));
+        await w.ExtractAndGenerateAsync(DocxResponse(new JsonArray(Suggestion("Session timeout", "NonFunctional", "No timeout.", category: "Security"))));
         var suggestion = Assert.Single(w.Of(ArtifactType.SuggestedRequirement));
 
         await Assert.ThrowsAsync<ConflictException>(() => w.Artifacts(new User("rev", Roles.Reviewer))
@@ -572,7 +604,7 @@ public class RequirementExtractionTests
     public async Task Editing_a_suggestion_changes_only_its_content_and_an_NFR_suggestion_needs_a_category_to_be_accepted()
     {
         var w = World.With(DocxTableSrs);
-        await w.GenerateAsync(DocxResponse(new JsonArray(Suggestion("Session timeout", "NonFunctional", "No timeout is stated.", category: "weird"))));
+        await w.ExtractAndGenerateAsync(DocxResponse(new JsonArray(Suggestion("Session timeout", "NonFunctional", "No timeout is stated.", category: "weird"))));
         var suggestion = Assert.Single(w.Of(ArtifactType.SuggestedRequirement));
         Assert.Null(Sug(suggestion).Category);
         await Assert.ThrowsAsync<RequestValidationException>(() => w.Suggestions().AcceptAsync(suggestion.Id, new AcceptSuggestionRequest()));
@@ -650,10 +682,8 @@ public class RequirementExtractionTests
         ("audit", ["audit", "who did what"]))
     { Fail = fail };
 
-    private static async Task<GenerateRequirementsResult> GenerateWithAsync(World w, string response, IEmbeddingClient embeddings) =>
-        await new RequirementGenerationService(new ScriptedAiChatClient(response), w.Db, new OfflineCurrentUser(), new AllowAllProjectAccess(),
-                new NoDocumentsRetriever(), new BatchModeOff(), NullLogger<RequirementGenerationService>.Instance, embeddings)
-            .GenerateAsync(w.Source.Id);
+    private static Task<GenerateRequirementsResult> GenerateWithAsync(World w, string response, IEmbeddingClient embeddings) =>
+        RunWorkflowAsync(w, response, embeddings);
 
     private static JsonArray Paraphrase() => new(Suggestion("Save a printable document of the enrolment list", "Functional",
         "Users may need an offline copy.", description: "A user can save a copy of the enrolment list as a printable document."));
@@ -681,7 +711,7 @@ public class RequirementExtractionTests
     {
         var w = World.With(DocxTableSrs);
 
-        var result = await w.GenerateAsync(DocxResponse(Paraphrase()));
+        var result = await w.ExtractAndGenerateAsync(DocxResponse(Paraphrase()));
 
         Assert.Empty(Sug(Assert.Single(w.Of(ArtifactType.SuggestedRequirement))).CoveredBy);
         Assert.Equal(0, result.CoveredSuggestions);
@@ -802,8 +832,9 @@ public class RequirementExtractionTests
         Assert.True(SrsIdExtractor.IsIdOnlyLine("BR-PDE-02, BR-PDE-04"));
         Assert.False(SrsIdExtractor.IsIdOnlyLine("FR-001 LOGIN"));
         Assert.False(SrsIdExtractor.IsIdOnlyLine("SECURITY"));
-        // The general heading rule itself is unchanged (other workflows depend on it).
-        Assert.True(SourceChunker.IsSectionHeading("FR-PDE-01"));
+        // v6 — the general heading rule agrees: a line of nothing but IDs (a table cell, a Covers cell such as
+        // "GUI-SH-01–03") is never a section heading anywhere (chunker, clarifications, rules, upload text).
+        Assert.False(SourceChunker.IsSectionHeading("FR-PDE-01"));
     }
 
     // ---- NFR category before acceptance ----------------------------------------------------------------
@@ -812,7 +843,7 @@ public class RequirementExtractionTests
     public async Task An_NFR_suggestion_without_a_category_is_accepted_with_the_category_chosen_at_acceptance()
     {
         var w = World.With(DocxTableSrs);
-        await w.GenerateAsync(DocxResponse(new JsonArray(Suggestion("Session timeout", "NonFunctional", "No timeout is stated.", category: "weird"))));
+        await w.ExtractAndGenerateAsync(DocxResponse(new JsonArray(Suggestion("Session timeout", "NonFunctional", "No timeout is stated.", category: "weird"))));
         var suggestion = Assert.Single(w.Of(ArtifactType.SuggestedRequirement));
 
         var none = await Assert.ThrowsAsync<RequestValidationException>(() => w.Suggestions().AcceptAsync(suggestion.Id, new AcceptSuggestionRequest()));
@@ -829,7 +860,7 @@ public class RequirementExtractionTests
     public async Task A_category_is_refused_for_a_functional_suggestion()
     {
         var w = World.With(DocxTableSrs);
-        await w.GenerateAsync(DocxResponse(new JsonArray(Suggestion("Bulk release", "Functional", "Only single release exists."))));
+        await w.ExtractAndGenerateAsync(DocxResponse(new JsonArray(Suggestion("Bulk release", "Functional", "Only single release exists."))));
         var suggestion = Assert.Single(w.Of(ArtifactType.SuggestedRequirement));
 
         await Assert.ThrowsAsync<RequestValidationException>(() => w.Suggestions().AcceptAsync(suggestion.Id, new AcceptSuggestionRequest(Category: "Security")));

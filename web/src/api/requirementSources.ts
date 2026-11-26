@@ -5,6 +5,8 @@ import type {
   AnalyzeRequirementResult,
   ArtifactSummary,
   CreateRequirementSourceRequest,
+  ExtractionStatus,
+  GenerateAdditionalRequirementsResult,
   GenerateRequirementsResult,
   QualityFinding,
   RequirementSource,
@@ -107,6 +109,17 @@ export const requirementSourcesApi = {
 
   getClarificationQuestions: (sourceId: string, token: string | null) =>
     apiClient.get<ArtifactSummary[]>(`/api/requirement-sources/${sourceId}/clarification-questions`, token),
+
+  // v6 — what the SRS states, what was extracted, what is missing or suggested, and whether to start extraction.
+  extractionStatus: (sourceId: string, token: string | null) =>
+    apiClient.get<ExtractionStatus>(`/api/requirement-sources/${sourceId}/extraction-status`, token),
+
+  // Additional-requirements workflow — only after extraction, only when the person says yes / no.
+  generateAdditionalRequirements: (sourceId: string, token: string | null) =>
+    apiClient.post<GenerateAdditionalRequirementsResult>(`/api/requirement-sources/${sourceId}/additional-requirements/generate`, {}, token),
+
+  declineAdditionalRequirements: (sourceId: string, token: string | null) =>
+    apiClient.post<void>(`/api/requirement-sources/${sourceId}/additional-requirements/decline`, {}, token),
 
   generateRequirements: (sourceId: string, token: string | null) =>
     apiClient.post<GenerateRequirementsResult>(`/api/requirement-sources/${sourceId}/generate-requirements`, {}, token),

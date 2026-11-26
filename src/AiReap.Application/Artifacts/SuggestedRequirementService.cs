@@ -104,13 +104,15 @@ public class SuggestedRequirementService : ISuggestedRequirementService
         }
 
         var payload = Read(suggestion.DataJson);
-        var functional = !string.Equals(payload.RequirementType, SuggestedRequirementPayload.NonFunctional, StringComparison.OrdinalIgnoreCase);
+        // v6 — a suggested acceptance criterion becomes a RequirementAcceptanceCriterion (no category, no priority).
+        var acceptance = string.Equals(payload.RequirementType, SuggestedRequirementPayload.AcceptanceCriterion, StringComparison.OrdinalIgnoreCase);
+        var functional = acceptance || !string.Equals(payload.RequirementType, SuggestedRequirementPayload.NonFunctional, StringComparison.OrdinalIgnoreCase);
         static string? Known(string? value) =>
             AiVocabulary.NfrCategories.FirstOrDefault(c => c.Equals(value?.Trim(), StringComparison.OrdinalIgnoreCase));
         if (!string.IsNullOrWhiteSpace(request.Category) && (functional || Known(request.Category) is null))
         {
             throw new RequestValidationException(functional
-                ? $"{suggestion.Code} is a functional suggestion; a category applies only to non-functional ones."
+                ? $"{suggestion.Code} is a {(acceptance ? "suggested acceptance criterion" : "functional suggestion")}; a category applies only to non-functional ones."
                 : $"\"{request.Category.Trim()}\" is not an NFR category. Choose one of: {string.Join(", ", AiVocabulary.NfrCategories)}.");
         }
 
@@ -124,7 +126,8 @@ public class SuggestedRequirementService : ISuggestedRequirementService
         // The category it was accepted under is recorded on the suggestion too.
         if (!functional) payload.Category = category;
 
-        var type = functional ? ArtifactType.FunctionalRequirement : ArtifactType.NonFunctionalRequirement;
+        var type = acceptance ? ArtifactType.RequirementAcceptanceCriterion
+            : functional ? ArtifactType.FunctionalRequirement : ArtifactType.NonFunctionalRequirement;
         var verified = payload.Evidence.Where(RequirementEvidence.IsVerified).ToList();
         var origin = payload.RequirementOrigin?.Trim().ToLowerInvariant() is "assumed" ? "assumed" : "derived";
         var note = Truncate(string.IsNullOrWhiteSpace(payload.Reason) ? $"Accepted AI suggestion {suggestion.Code}." : payload.Reason.Trim(), RequirementOriginEdit.MaxDerivationNoteLength);
@@ -136,7 +139,24 @@ public class SuggestedRequirementService : ISuggestedRequirementService
             var code = (await ArtifactCodeGenerator.ReserveCodesAsync(_db, suggestion.ProjectId, type, 1, ct))[0];
             string dataJson;
             string fingerprint;
-            if (functional)
+            if (acceptance)
+            {
+                var criterion = new RequirementAcceptanceCriterionPayload
+                {
+                    Description = payload.Description ?? payload.ExpectedResult,
+                    CoversSourceIds = payload.RelatedSourceIds.ToList(),
+                    RequirementOrigin = origin,
+                    Evidence = verified,
+                    EvidenceStatus = verified.Count > 0 ? RequirementEvidence.Verified : RequirementEvidence.None,
+                    EvidenceCheck = RequirementEvidence.CheckVersion,
+                    Provenance = RequirementProvenanceFields.AcceptedSuggestion,
+                    SuggestedFromId = suggestion.Id,
+                    SuggestedFromCode = suggestion.Code
+                };
+                dataJson = JsonSerializer.Serialize(criterion);
+                fingerprint = ArtifactFingerprints.ForRequirementAcceptanceCriterion(null, $"{suggestion.Title}\n{criterion.Description}");
+            }
+            else if (functional)
             {
                 var fr = new FunctionalRequirementPayload
                 {
@@ -194,7 +214,7 @@ public class SuggestedRequirementService : ISuggestedRequirementService
                 ArtifactType = type,
                 Code = code,
                 Title = suggestion.Title,
-                Priority = functional ? suggestion.Priority ?? ArtifactPriority.Medium : null,
+                Priority = functional && !acceptance ? suggestion.Priority ?? ArtifactPriority.Medium : null,
                 Status = ArtifactStatus.Draft,
                 Origin = ArtifactOrigin.Ai,
                 RequirementSourceId = suggestion.RequirementSourceId,
@@ -230,7 +250,7 @@ public class SuggestedRequirementService : ISuggestedRequirementService
             }
 
             // FR -DerivedFrom-> BO for the objectives the suggestion serves (codes kept at generation).
-            if (functional && payload.BusinessObjectiveCodes.Count > 0)
+            if (functional && !acceptance && payload.BusinessObjectiveCodes.Count > 0)
             {
                 var codes = payload.BusinessObjectiveCodes.ToList();
                 var objectives = await _db.Artifacts

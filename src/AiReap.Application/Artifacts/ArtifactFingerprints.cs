@@ -65,6 +65,10 @@ public static class ArtifactFingerprints
     public static string ForAcceptanceCriterion(Guid userStoryId, string? given, string? when, string? then) =>
         Hash("AC1", userStoryId.ToString("N"), given, when, then);
 
+    // A requirement-level acceptance criterion: by the source ID it is, else by its words.
+    public static string ForRequirementAcceptanceCriterion(string? originalId, string? text) =>
+        Hash("RAC1", originalId?.Trim().ToUpperInvariant(), string.IsNullOrWhiteSpace(originalId) ? text : null);
+
     public static string ForTestCase(Guid functionalRequirementId, string? preconditions, IEnumerable<string>? steps, string? expectedResult) =>
         Hash("TC1", functionalRequirementId.ToString("N"), preconditions, string.Join("\n", steps ?? []), expectedResult);
 

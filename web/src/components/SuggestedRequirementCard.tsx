@@ -6,7 +6,7 @@ import { ARTIFACT_PRIORITY_LABELS, ARTIFACT_STATUS, type ArtifactSummary, type S
 import { useDisclosure } from '../lib/disclosure';
 import { apiErrorText } from '../lib/errors';
 import { quoteLabel } from '../lib/evidence';
-import { coverageLine, gapLabel } from '../lib/suggestions';
+import { AI_GENERATED_LABEL, coverageLine, gapLabel } from '../lib/suggestions';
 
 // The server's NFR categories (AiVocabulary.NfrCategories).
 export const NFR_CATEGORIES = ['Performance', 'Security', 'Availability', 'Scalability', 'Usability', 'Maintainability', 'Compliance', 'Observability'];
@@ -127,9 +127,11 @@ export function SuggestedRequirementCard({ suggestion, canDecide, token, onChang
         )}
         <span className="artifact-badges">
           <span className="ai-badge suggestion-badge">
-            <IconSparkles width={12} height={12} aria-hidden="true" /> AI-Suggested
+            <IconSparkles width={12} height={12} aria-hidden="true" /> {AI_GENERATED_LABEL}
           </span>
-          <span className="status-pill tone-neutral">{functional ? 'Functional' : 'Non-functional'}</span>
+          <span className="status-pill tone-neutral">
+            {data.requirementType === 'AcceptanceCriterion' ? 'Acceptance criterion' : functional ? 'Functional' : 'Non-functional'}
+          </span>
           {suggestion.priority !== null && <span className="status-pill tone-neutral">{ARTIFACT_PRIORITY_LABELS[suggestion.priority]}</span>}
           <span className={`status-pill tone-${statusTone}`}>{statusText}</span>
         </span>

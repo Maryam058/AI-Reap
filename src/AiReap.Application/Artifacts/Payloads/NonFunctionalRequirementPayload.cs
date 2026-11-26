@@ -62,6 +62,12 @@ public class NonFunctionalRequirementPayload
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SourceReferencePayload? OriginalPassage { get; set; }
 
+    // RequirementGeneration-v6 — the category exactly as the source writes it ("Privacy", "Reliability",
+    // "Deployability"), kept apart from Category, which is always one of AiVocabulary.NfrCategories
+    // (NfrCategoryMap). Null when the source writes none or the same word as Category. Server-owned.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OriginalCategory { get; set; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? SuggestedFromId { get; set; }
 

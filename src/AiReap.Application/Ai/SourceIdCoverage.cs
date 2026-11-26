@@ -193,12 +193,14 @@ public sealed partial record SourceIdCoverage(
         return traces;
     }
 
-    // The coverage of a source by the FRs and NFRs saved for it now, as stored (generated or edited).
+    // The coverage of a source by the FRs, NFRs and (v6) requirement-level acceptance criteria saved for it
+    // now, as stored (generated or edited). An extracted criterion cites its own source ID.
     public static async Task<SourceIdCoverage> ForSourceAsync(IAiReapDbContext db, RequirementSource source, CancellationToken cancellationToken)
     {
         var requirements = await db.Artifacts.AsNoTracking()
             .Where(a => a.RequirementSourceId == source.Id
-                        && (a.ArtifactType == ArtifactType.FunctionalRequirement || a.ArtifactType == ArtifactType.NonFunctionalRequirement))
+                        && (a.ArtifactType == ArtifactType.FunctionalRequirement || a.ArtifactType == ArtifactType.NonFunctionalRequirement
+                            || a.ArtifactType == ArtifactType.RequirementAcceptanceCriterion))
             .Select(a => new { a.Status, a.DataJson })
             .ToListAsync(cancellationToken);
         return Compute(source.RawText, requirements.Select(r => (SourceIdsOf(r.DataJson), r.Status == ArtifactStatus.Rejected)));
@@ -234,12 +236,9 @@ public sealed partial record SourceIdCoverage(
     [GeneratedRegex(@"^[\s\-*•·▪◦|\[(]*(?:\d+(?:\.\d+)*[.)]?\s+)?")]
     private static partial Regex LinePrefix();
 
-    // Nothing but IDs and list or range separators: "VS-10–VS-13", "VS-30, VS-13", "| FR-001 |".
-    private static bool IsIdsOnly(string line) =>
-        IdsOnlyRest().IsMatch(string.Join(' ', line.Split(SrsIdExtractor.Extract(line).OrderByDescending(i => i.Length).ToArray(), StringSplitOptions.None)));
-
-    [GeneratedRegex(@"^[\s,;/|–—\-]*$")]
-    private static partial Regex IdsOnlyRest();
+    // Nothing but IDs and list or range separators: "VS-10–VS-13", "VS-30, VS-13", "| FR-001 |", and the
+    // same-family shorthand of a Covers cell ("GUI-SH-01–03", "GUI-VS-01–03, 14").
+    private static bool IsIdsOnly(string line) => SrsIdExtractor.IsIdOnlyLine(line);
 
     // A table header with a trace column: the column name is a whole "|" cell or ends the line
     // ("# Scenario Expected result Covers", "| ID | Verifies | Notes |"), so prose such as "this

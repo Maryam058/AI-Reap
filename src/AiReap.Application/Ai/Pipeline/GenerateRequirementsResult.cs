@@ -16,6 +16,16 @@ public record GenerateRequirementsResult(
     // run created. Response-only; coverage stays in SourceIdCoverage.
     RequirementCompleteness? Completeness = null)
 {
+    // v6 — acceptance criteria the source states, extracted by this run (RequirementAcceptanceCriterion):
+    // never FR/NFR and never user-story criteria. Skipped: already extracted for this source. Unsaved: listed
+    // by the model but not verifiable in the source, or naming an ID the source files as a requirement.
+    // ListedAsRequirements: FR/NFR the model listed whose own ID is an acceptance criterion in the source,
+    // saved as criteria instead.
+    public IReadOnlyList<ArtifactResponse> AcceptanceCriteria { get; init; } = [];
+    public int SkippedAcceptanceCriteria { get; init; }
+    public int UnsavedAcceptanceCriteria { get; init; }
+    public int AcceptanceCriteriaListedAsRequirements { get; init; }
+
     // v5 — AI-suggested requirements this run saved, apart from the requirements above
     // (ArtifactType.SuggestedRequirement): none of them is a requirement until a person accepts it.
     public IReadOnlyList<ArtifactResponse> SuggestedRequirements { get; init; } = [];
@@ -29,4 +39,19 @@ public record GenerateRequirementsResult(
 
     // How suggestions were compared with the requirements: "wording", or "wording and meaning (<model>)".
     public string? SuggestionComparison { get; init; }
+
+    // v7 — extraction never generates: SuggestedRequirements is always empty for an extraction run. Items the
+    // model listed that the source does not state (inferred, or assumed) are not saved; this counts them.
+    public int NotStatedItems { get; init; }
 }
+
+// Additional-requirements workflow — the result of generating missing requirements on a person's request
+// (RequirementGenerationService.GenerateAdditionalAsync): the suggestions saved (SuggestedRequirement, never
+// requirements), how many were not saved because they repeat an earlier suggestion or pass the limits, how
+// many an extracted requirement already covers (saved apart), and the gap findings the model was given.
+public record GenerateAdditionalRequirementsResult(
+    IReadOnlyList<ArtifactResponse> SuggestedRequirements,
+    int SkippedSuggestions,
+    int CoveredSuggestions,
+    string SuggestionComparison,
+    IReadOnlyList<RequirementGap> Gaps);

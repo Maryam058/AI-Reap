@@ -27,6 +27,7 @@ import {
   type FunctionalRequirementData,
   type ImplementationTaskData,
   type NonFunctionalRequirementData,
+  type RequirementAcceptanceCriterionData,
   type RequirementEvidenceData,
   type RequirementProvenanceData,
   type TestCaseData,
@@ -140,7 +141,9 @@ export function ArtifactCard({
   const preview = collapsible && !expanded ? artifactPreview(artifact) : null;
   // v5 — the source document's own identifier for an extracted requirement, shown beside our code.
   const originalId =
-    artifact.artifactType === ARTIFACT_TYPE_VALUES.FunctionalRequirement || artifact.artifactType === ARTIFACT_TYPE_VALUES.NonFunctionalRequirement
+    artifact.artifactType === ARTIFACT_TYPE_VALUES.FunctionalRequirement ||
+    artifact.artifactType === ARTIFACT_TYPE_VALUES.NonFunctionalRequirement ||
+    artifact.artifactType === ARTIFACT_TYPE_VALUES.RequirementAcceptanceCriterion
       ? (artifact.data as RequirementProvenanceData).originalId ?? null
       : null;
   const originalIdChip = originalId && (
@@ -277,6 +280,9 @@ export function ArtifactCard({
           )}
           {artifact.artifactType === ARTIFACT_TYPE_VALUES.NonFunctionalRequirement && (
             <NonFunctionalRequirementDetails data={artifact.data as unknown as NonFunctionalRequirementData} title={artifact.title} />
+          )}
+          {artifact.artifactType === ARTIFACT_TYPE_VALUES.RequirementAcceptanceCriterion && (
+            <RequirementAcceptanceCriterionDetails data={artifact.data as unknown as RequirementAcceptanceCriterionData} title={artifact.title} />
           )}
           {artifact.artifactType === ARTIFACT_TYPE_VALUES.UserStory && (
             <UserStoryDetails data={artifact.data as unknown as UserStoryData} />
@@ -506,11 +512,26 @@ function FunctionalRequirementDetails({ data, title }: { data: FunctionalRequire
   );
 }
 
+// v6 — an acceptance criterion at the requirement level: as the SRS states it (or as accepted from a
+// suggestion), with the requirement IDs it verifies. Not a Given/When/Then user-story criterion.
+function RequirementAcceptanceCriterionDetails({ data, title }: { data: RequirementAcceptanceCriterionData; title: string }) {
+  return (
+    <>
+      <RequirementOriginDetails data={data} title={title} />
+      <Detail label="Criterion" value={data.description?.trim() === data.originalText?.trim() ? null : data.description} />
+      <Detail label="Covers as written" value={data.covers} />
+      {(data.coversSourceIds?.length ?? 0) > 0 && <Detail label="Verifies" value={data.coversSourceIds!.join(', ')} />}
+    </>
+  );
+}
+
 function NonFunctionalRequirementDetails({ data, title }: { data: NonFunctionalRequirementData; title: string }) {
   return (
     <>
       <RequirementOriginDetails data={data} title={title} />
       <Detail label="Category" value={data.category} />
+      {/* v6 — the SRS's own category ("Privacy"), kept apart from the normalised one above. */}
+      <Detail label="Category as written" value={data.originalCategory} />
       <Detail label="Description" value={data.description} />
       <Detail label="Target" value={data.targetValue} />
       {data.assumptionStatus && (

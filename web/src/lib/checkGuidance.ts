@@ -17,6 +17,7 @@ const ARTIFACT_PLACE: Record<number, { segment: string; section: string }> = {
   [T.BusinessRule]: { segment: 'analysis', section: 'sec-rules' },
   [T.UserStory]: { segment: 'analysis', section: 'sec-stories' },
   [T.AcceptanceCriterion]: { segment: 'analysis', section: 'sec-criteria' },
+  [T.RequirementAcceptanceCriterion]: { segment: 'analysis', section: 'sec-source-criteria' },
   [T.ClarificationQuestion]: { segment: 'validation', section: 'sec-clarifications' },
   [T.DesignArtifact]: { segment: 'design', section: 'sec-architecture' },
   [T.ApiSpecification]: { segment: 'design', section: 'sec-api' },

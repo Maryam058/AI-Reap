@@ -190,6 +190,10 @@ public static partial class SourceEvidence
                     continue;
                 case Hyphen when char.IsLetter(prev) && char.IsLetter(next):
                     continue; // "e-mail" = "email"
+                case Hyphen or Dash when char.IsDigit(prev) && LineBreakContinuation(chars, j + 1, char.IsDigit) is { } resumeNumber:
+                    Append(Hyphen, j); // a number range wrapped across a line break ("2–\n12"): read as "2-12"
+                    j = resumeNumber - 1;
+                    continue;
                 case Hyphen or Dash when char.IsDigit(prev) || char.IsDigit(next):
                     Append(Hyphen, j); // "FR-012", "-5", "5-10", "2026-03-01"
                     continue;
@@ -221,7 +225,7 @@ public static partial class SourceEvidence
     private static readonly HashSet<char> Symbols = ['%', '/', '<', '>', '=', '≤', '≥', '+', '$', '€', '£', '°', '&', '@', '#'];
 
     // After a hyphen: optional spaces, a line break, optional spaces, then a letter -> that letter's index.
-    private static int? LineBreakContinuation(List<char> chars, int index)
+    private static int? LineBreakContinuation(List<char> chars, int index, Func<char, bool>? resumesWith = null)
     {
         var sawBreak = false;
         for (var k = index; k < chars.Count; k++)
@@ -229,7 +233,7 @@ public static partial class SourceEvidence
             var c = chars[k];
             if (c == '\n') sawBreak = true;
             else if (c is ' ' or '\t' or '\r') continue;
-            else return sawBreak && char.IsLetter(c) ? k : null;
+            else return sawBreak && (resumesWith ?? char.IsLetter)(c) ? k : null;
         }
 
         return null;
@@ -713,6 +717,21 @@ public sealed partial class SourceEvidenceIndex
             mentions.Add(inLine);
             var rest = line[LinePrefix().Match(line).Length..];
             defines.Add(inLine.FirstOrDefault(id => rest.StartsWith(id, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        // A line of nothing but IDs (an acceptance criterion's Covers cell "GUI-SH-01–03") does not define
+        // an ID that a line with text defines elsewhere: it is a cell of the row above, so it stays in that
+        // row's passage. An ID whose only definitions are such lines (a DOCX table read one cell per line,
+        // "FR-PDE-01") keeps them.
+        var definedWithText = new HashSet<string>(
+            Enumerable.Range(0, lines.Count).Where(i => defines[i] is not null && !SrsIdExtractor.IsIdOnlyLine(lines[i].Text)).Select(i => defines[i]!),
+            StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (defines[i] is { } id && definedWithText.Contains(id) && SrsIdExtractor.IsIdOnlyLine(lines[i].Text))
+            {
+                defines[i] = null;
+            }
         }
 
         int PassageEnd(int lineIndex)

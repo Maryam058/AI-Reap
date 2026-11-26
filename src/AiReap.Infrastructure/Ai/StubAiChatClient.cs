@@ -19,6 +19,8 @@ public class StubAiChatClient : IAiChatClient
         {
             _ when systemPrompt.Contains("readinessSummary") => ReviewResponse,
             _ when systemPrompt.Contains("missingInformation") => AnalysisResponse(userPrompt),
+            // Additional requirements (RequirementGenerationService.AdditionalSystemPrompt) - asked only on request.
+            _ when systemPrompt.Contains("suggestedRequirements") && !systemPrompt.Contains("functionalRequirements") => AdditionalRequirementsResponse,
             _ when systemPrompt.Contains("functionalRequirements") => RequirementsResponse,
             _ when systemPrompt.Contains("userStories") => UserStoriesResponse,
             _ when systemPrompt.Contains("acceptanceCriteria") => AcceptanceCriteriaResponse,
@@ -145,6 +147,21 @@ public class StubAiChatClient : IAiChatClient
             ["missingInformation"] = questions
         }.ToJsonString();
     }
+
+    private const string AdditionalRequirementsResponse = """
+        {
+          "suggestedRequirements": [
+            {"type": "Functional", "title": "Notify the requester of the decision", "description": "The requester should be told when their request is approved or rejected.",
+             "actor": "Employee", "category": null, "targetValue": null, "reason": "The source describes approval but not how the requester learns the outcome.",
+             "gapType": "missing_capability", "relatedSourceIds": [], "businessObjectiveCodes": [], "requirementOrigin": "derived",
+             "assumedClarifications": [], "evidence": []},
+            {"type": "NonFunctional", "title": "Restrict access to authorised users", "description": "Only signed-in, authorised users should see or change requests.",
+             "actor": null, "category": "Security", "targetValue": null, "reason": "No stated requirement covers security.",
+             "gapType": "nfr_gap", "relatedSourceIds": [], "businessObjectiveCodes": [], "requirementOrigin": "derived",
+             "assumedClarifications": [], "evidence": []}
+          ]
+        }
+        """;
 
     private const string RequirementsResponse = """
         {

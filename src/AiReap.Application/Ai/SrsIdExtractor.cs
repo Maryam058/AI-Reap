@@ -67,6 +67,8 @@ public static partial class SrsIdExtractor
         {
             var from = matches[i];
             refs.Add((from.Value, true));
+            var tailEnd = i + 1 < matches.Count ? matches[i + 1].Index : text!.Length;
+            AddShorthand(refs, from.Value, text![(from.Index + from.Length)..tailEnd]);
             if (i + 1 >= matches.Count)
             {
                 continue;
@@ -92,6 +94,37 @@ public static partial class SrsIdExtractor
         return refs;
     }
 
+    // Shorthand right after an ID for more IDs of its family, as Covers cells write them: "GUI-SH-01–03"
+    // (a range to 03: GUI-SH-03 explicit, GUI-SH-02 not), "GUI-VS-01–03, 14" and "GUI-RP-04, 06" (a further
+    // number: GUI-VS-14, GUI-RP-06 explicit). A range uses an en/em dash or a hyphen with no space before the
+    // number; anything else ends the shorthand.
+    private static void AddShorthand(List<(string, bool)> refs, string fromId, string tail)
+    {
+        var lead = ShorthandTail().Match(tail);
+        if (!lead.Success || lead.Length == 0 || !TrySplitNumber(fromId, out var family, out var current, out var width))
+        {
+            return;
+        }
+
+        foreach (Match part in ShorthandPart().Matches(lead.Value))
+        {
+            var n = int.Parse(part.Groups["n"].Value);
+            if (part.Groups["op"].Value != "," && n > current && n - current <= MaxRangeSpan)
+            {
+                for (var k = current + 1; k < n; k++) refs.Add(($"{family}-{k.ToString().PadLeft(width, '0')}", false));
+            }
+
+            refs.Add(($"{family}-{n.ToString().PadLeft(width, '0')}", true));
+            current = n;
+        }
+    }
+
+    [GeneratedRegex(@"^(?:\s*(?:[–—]\s?|-)\d{1,5}\b|\s*,\s*\d{1,5}\b)+")]
+    private static partial Regex ShorthandTail();
+
+    [GeneratedRegex(@"(?<op>[–—\-,])\s*(?<n>\d{1,5})")]
+    private static partial Regex ShorthandPart();
+
     // "TA-FR-07" -> ("TA-FR", 7, width 2). False for a dotted number ("REQ-3.2.1").
     public static bool TrySplitNumber(string id, out string family, out int number, out int width)
     {
@@ -110,7 +143,8 @@ public static partial class SrsIdExtractor
     }
 
     // A line of nothing but requirement IDs and list separators ("FR-PDE-01", "BR-PDE-02, BR-PDE-04",
-    // "VS-10–VS-13"): a table cell, never a section heading.
+    // "VS-10–VS-13"), including the shorthand a Covers cell uses for more IDs of the same family
+    // ("GUI-SH-01–03", "GUI-VS-01–03, 14"): a table cell, never a section heading.
     public static bool IsIdOnlyLine(string? line)
     {
         var trimmed = (line ?? string.Empty).Trim();
@@ -122,7 +156,15 @@ public static partial class SrsIdExtractor
         return IdsOnlyRest().IsMatch(RequirementId().Replace(trimmed, " "));
     }
 
-    [GeneratedRegex(@"^[\s,;/|–—\-]*$")]
+    // Whether the line (trimmed) starts with a requirement ID that is a whole token ("GUI-SH-04 Each ...").
+    public static bool StartsWithId(string? line)
+    {
+        var trimmed = (line ?? string.Empty).TrimStart();
+        var match = RequirementId().Match(trimmed);
+        return match.Success && match.Index == 0;
+    }
+
+    [GeneratedRegex(@"^(?:[\s,;/|–—\-]|\b\d{1,4}\b)*$")]
     private static partial Regex IdsOnlyRest();
 
     // An ID's family: the ID without its trailing number ("TA-FR-07" -> "TA-FR", "REQ-3.2.1" -> "REQ").

@@ -558,11 +558,12 @@ public class ClaudeStagedGenerationTests
 
         Assert.True(claude.MessageRequests.Count > 1);
         // v5 — "Audit logging" is derived ("Implied by every booking event"), not stated, so after the parts
-        // are merged it is ONE suggestion, not a requirement: the 400 stated requirements stay as they are.
+        // are merged it is ONE item, not a requirement: the 400 stated requirements stay as they are.
+        // v7 — extraction never generates: it is not saved as a suggestion either, only counted once.
         Assert.Equal(400, result.FunctionalRequirements.Count);
         Assert.DoesNotContain(Payloads<FunctionalRequirementPayload>(db, ArtifactType.FunctionalRequirement), p => p.ExpectedResult == common);
-        var suggestion = Assert.Single(Payloads<SuggestedRequirementPayload>(db, ArtifactType.SuggestedRequirement), p => p.ExpectedResult == common);
-        Assert.Equal("derived", suggestion.GapType);
+        Assert.Empty(Payloads<SuggestedRequirementPayload>(db, ArtifactType.SuggestedRequirement));
+        Assert.Equal(1, result.NotStatedItems);
     }
 
     [Fact]

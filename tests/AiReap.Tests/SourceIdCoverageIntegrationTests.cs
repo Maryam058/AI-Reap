@@ -77,8 +77,10 @@ public class SourceIdCoverageIntegrationTests
         Assert.Equal(200, status);
         AssertFirstRunCoverage(result!["sourceIdCoverage"]);
         // Existing fields unchanged: the artifact lists, their data and the duplicate count (v5 appends the
-        // suggestions after them).
-        Assert.Equal(["functionalRequirements", "nonFunctionalRequirements", "skippedDuplicates", "sourceIdCoverage", "completeness", "suggestedRequirements", "skippedSuggestions", "coveredSuggestions", "suggestionComparison"],
+        // suggestions after them; v6 adds the stated acceptance criteria and their counts before those).
+        Assert.Equal(["functionalRequirements", "nonFunctionalRequirements", "skippedDuplicates", "sourceIdCoverage", "completeness",
+                "acceptanceCriteria", "skippedAcceptanceCriteria", "unsavedAcceptanceCriteria", "acceptanceCriteriaListedAsRequirements",
+                "suggestedRequirements", "skippedSuggestions", "coveredSuggestions", "suggestionComparison", "notStatedItems"],
             result.AsObject().Select(kv => kv.Key));
         Assert.Equal(2, result["functionalRequirements"]!.AsArray().Count);
         Assert.Single(result["nonFunctionalRequirements"]!.AsArray());
