@@ -40,6 +40,12 @@ export function bucketOf(status: number): RequirementBucket {
 export const isRequirement = (a: ArtifactSummary) =>
   a.artifactType === ARTIFACT_TYPE_VALUES.FunctionalRequirement || a.artifactType === ARTIFACT_TYPE_VALUES.NonFunctionalRequirement;
 
+/**
+ * In the "draft" bucket: AI Generated or Draft, i.e. not yet submitted or decided. This is the same rule the
+ * "N draft" status count uses, so filtering by it shows exactly the items that count stands for.
+ */
+export const isDraftBucket = (a: ArtifactSummary) => bucketOf(a.status) === 'draft';
+
 export function countBuckets(items: ArtifactSummary[]): Record<RequirementBucket, number> {
   const out: Record<RequirementBucket, number> = { draft: 0, review: 0, approved: 0, completed: 0, rejected: 0 };
   for (const a of items) out[bucketOf(a.status)]++;

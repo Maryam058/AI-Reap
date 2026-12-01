@@ -1,0 +1,471 @@
+SRS — Voice Resource Management GUI
+Enhancement
+Nov 23, 2026 ·  @Talal
+1. Introduction
+This enhancement turns the Voice Resource Management app into a two-screen, map-
+first Nurse Visit Scheduling tool: a slim top toolbar, a full-height map, and a resizable side
+panel on both the Visit Scheduler and the Route Planner.
+1.1 Purpose
+This Software Requirements Specification (SRS) defines what the enhanced graphical
+user interface (GUI) must do. It is written for product owners, developers, testers and
+reviewers who sign off the release.
+1.2 Scope
+In scope:
+Application shell: top navigation, branding, theme and per-session style preferences.
+Visit Scheduler screen: toolbar, KPI strip, interactive schedule map, side panel
+(Nurses, Patients, Alerts) and its dialogs.
+Route Planner screen: toolbar, voice/text route entry, stops editor, result tabs,
+interactive route map, save and export.
+Shared components: paging control, map cards (legend, stats, key, tools), Style
+popover.
+Out of scope: the scheduling and routing algorithms, speech-to-text models, database
+schema and the screens hidden in this build (Dashboard, Add Task, Task Progress, Daily
+Voice Reporting, Manager Reviews, Report History, People & Teams, Projects, Settings).
+These stay in the code base but are not shown.
+SRS — Voice Resource Management GUI Enhancement
+Page 1 of 14
+1.3 Definitions
+1.4 References
+Project README and .streamlit/config.toml (theme).
+Source: app.py , components/navigation.py , components/ui_prefs.py ,
+components/pager.py , components/schedule_map.py , components/route_map.py ,
+static/schedule_map.js , static/route_map.js , pages/visit_scheduler.py ,
+pages/route_planner.py , assets/styles/custom.css .
+Demo video: demo/VisitScheduler_RoutePlanner_Demo.mp4 .
+2. Overall description
+The enhanced GUI is a Streamlit web app that shows only two screens: the Visit
+Scheduler, which is the default, and the Route Planner. Both use the same layout and the
+same style controls.
+Term Meaning
+Auto-plan Re-plans every patient by priority, skills, time
+windows and distance.
+Fill gaps Keeps the current plan and places only
+unscheduled patients.
+Focus Showing one nurse's route on the map while the
+others are dimmed.
+Side panel The tabbed panel beside the map; its width is a
+user preference.
+KPI strip One slim row of key figures under the toolbar.
+Map card A floating panel inside the map (legend, stats, key,
+tools).
+Demo identity A selectable user used for saving; not a secure
+login.
+CSP Content Security Policy; the deployment allows
+scripts from the app's own origin only.
+SRS — Voice Resource Management GUI Enhancement
+Page 2 of 14
+2.1 Product perspective
+Built in Streamlit with a wide layout. The left sidebar is collapsed and replaced by top
+navigation.
+Maps use Leaflet 1.9.4 with OpenStreetMap tiles. Leaflet and the map scripts are
+served from the app's own static/ folder, so the pages run under a strict CSP
+( script-src 'self' ) and under an IIS sub-path.
+Map data goes to the map as inert JSON. All map interactions (legend, focus, labels,
+full screen) run in the browser and do not reload the page.
+Visit Scheduler data is mock data held in the session. Route Planner schedules are
+saved to the database.
+2.2 Users
+2.3 Operating environment
+Desktop browsers (Chrome, Edge, Firefox; current versions) at 1366 px width or more.
+Full-screen map needs the Fullscreen API.
+Server: Python with Streamlit; static serving on; upload limit 25 MB; usage statistics
+off; toolbar in minimal mode.
+Region: Rawalpindi and Islamabad plus a buffer distance.
+2.4 Design constraints
+Light theme: primary #0D9488 (teal), background #F5F7FA , panels #FFFFFF , text
+#0F172A , borders #E3E8EF , corner radius 0.7 rem.
+User Main goals on the new GUI
+Scheduling coordinator / dispatcher Plan the day's nurse visits, handle emergencies,
+rebalance load.
+Team lead / manager Review routes, coverage, alerts and on-time rate at
+a glance.
+Nurse (supervised use) Dictate or type a route and check travel-time
+alerts.
+Demo presenter Generate mock data and walk through scenarios.
+SRS — Voice Resource Management GUI Enhancement
+Page 3 of 14
+No inline or third-party scripts in map pages. All user text in the map is HTML-
+escaped.
+Grids and lists show at most 15 rows per page.
+2.5 Assumptions and dependencies
+The OpenStreetMap tile host is reachable from the user's browser.
+The database is needed for the nurse list, the demo identity and saving routes. When
+it is down, the GUI says so and keeps working in read-only form.
+The speech model is preloaded in the background when the app starts, so the first
+recording does not wait.
+3. Functional requirements
+Each requirement has an ID for testing and traceability. Priority: M = must, S = should.
+3.1 Application shell and preferences
+ID Requirement Priority
+GUI-SH-01 The app shall open with the title "Nurse Visit
+Scheduling", a wide layout and no visible left
+sidebar.
+M
+GUI-SH-02 Navigation shall sit at the top and list only Visit
+Scheduler (default) and Route Planner, each with
+an icon and its own URL path ( /visit-scheduler ,
+/route-planner ).
+M
+GUI-SH-03 The app shall show the product logo (large) and a
+compact icon logo when space is tight.
+M
+GUI-SH-04 Each screen shall have a Style popover with:
+Accent colour (Teal, Indigo, Blue, Emerald, Rose),
+Density (Comfortable 16 px, Compact 14.5 px), Map
+style (Soft, Standard, Grey) and Side panel (Narrow
+32%, Normal 42%, Wide 60%, Hidden).
+M
+GUI-SH-05 Style choices shall apply at once, last for the
+browser session, and default to Teal, Comfortable,
+Soft and Normal.
+M
+SRS — Voice Resource Management GUI Enhancement
+Page 4 of 14
+3.2 Visit Scheduler
+ID Requirement Priority
+GUI-SH-06 The Style popover shall include a "Signed in as
+(demo)" picker showing name, role and avatar,
+labelled "demo identity, not secure login". The first
+active user is picked by default.
+M
+GUI-SH-07 If the database is unavailable, the popover shall say
+that schedules cannot be saved.
+M
+ID Requirement Priority
+GUI-VS-01 A one-row toolbar shall show: title, Visit date
+(DD/MM/YYYY), Auto-plan (primary), Fill gaps,
+Emergency, Patients, Nurses, Manual, Timeline,
+Data, Auto re-plan toggle and Style. Every button
+shall have an icon and a tooltip.
+M
+GUI-VS-02 Fill gaps shall be disabled when every patient is
+scheduled.
+M
+GUI-VS-03 A KPI strip shall show: Nurses on duty, Patients,
+Emergencies (with first visit time), Not scheduled,
+Driving (km and hours), On time (%) and Mode
+(Auto or Manual). Tiles shall change colour by
+status, e.g. On time turns amber below 95%.
+M
+GUI-VS-04 The board shall show the map and the side panel
+side by side at the chosen width, 720 px high. With
+Side panel = Hidden the map shall fill the width at
+760 px.
+M
+GUI-VS-05 The side panel shall have three tabs with counts:
+Nurses (n), Patients (n), Alerts (n). The Alerts tab
+shall show a ⚠ mark when n > 0.
+M
+GUI-VS-06 Each nurse row shall show colour bar, avatar, name,
+emergency mark, visits/maximum, km, free-from
+time, warnings, off-duty status, a load bar and one
+priority dot per visit.
+M
+SRS — Voice Resource Management GUI Enhancement
+Page 5 of 14
+ID Requirement Priority
+GUI-VS-07 Each nurse row shall have a focus button that
+shows only that nurse's route; pressing it again, or
+"show all nurses", shall restore all routes.
+M
+GUI-VS-08 Each nurse row shall have an Itinerary expander
+(open when focused) with base, shift, skills, driving
+time, the visits in order and two actions: Best order
+(disabled under 2 visits) and Road route (opens
+the day in the Route Planner).
+M
+GUI-VS-09 The Patients tab shall list all patients by priority
+then visit time, with sequence badge in the nurse's
+colour, priority badge, place, need, duration, time
+and nurse, or "not scheduled".
+M
+GUI-VS-10 The Alerts tab shall list unscheduled patients with
+reasons and rule warnings, offer "Fill gaps now",
+and show a success message when there are none.
+M
+GUI-VS-11 Emergency shall open a dialog form; on "Dispatch
+now" the patient shall be planned first with the
+nurse who can arrive soonest. An option shall
+choose between inserting only this patient and re-
+planning the day.
+M
+GUI-VS-12 Patients, Nurses, Manual and Timeline shall each
+open a large dialog. Patients and Nurses shall use
+editable grids with "Apply changes"; Manual shall
+allow move, re-order and lock plus per-nurse Best
+order and Road route; Timeline shall show a Gantt
+chart of driving (grey), waiting (light) and visits
+coloured by priority.
+M
+GUI-VS-13 The Data popover shall offer sliders for Nurses (2–
+12) and Patients (4–60) and "Generate new data",
+which re-plans and shows a toast.
+S
+GUI-VS-14 Every action that changes the plan shall confirm
+with a toast, e.g. "All visits re-planned
+automatically."
+S
+SRS — Voice Resource Management GUI Enhancement
+Page 6 of 14
+3.3 Schedule map (Visit Scheduler)
+ID Requirement Priority
+GUI-VS-15 With no nurses, the screen shall show an empty
+state telling the user to add nurses or generate
+data.
+M
+ID Requirement Priority
+GUI-MP-01 The map shall draw each nurse base as a rounded
+square with 🏥 and initials, each route in the
+nurse's colour with a white outline, and each
+patient as a numbered pin in visit order.
+M
+GUI-MP-02 Emergency pins shall have a pulsing red ring; High
+an amber ring; unscheduled pins shall be grey,
+dashed and labelled "?"; pins with warnings shall
+have a red "!" badge. Off-duty routes shall be
+dashed.
+M
+GUI-MP-03 A Nurses legend (top right) shall list each nurse
+with colour and visit count. Click hides or shows a
+nurse; double-click focuses; "Show all" resets and
+fits the map.
+M
+GUI-MP-04 Clicking a route or a base shall focus that nurse:
+zoom to the route and dim the others to about 20–
+25% opacity. Clicking the focused route again shall
+clear the focus.
+M
+GUI-MP-05 A stats card (top left) shall show visits, nurses, km,
+emergencies and, when any, waiting patients. A
+key (bottom left) shall explain the pin styles.
+M
+GUI-MP-06 A tools card shall offer "Fit all" and, where
+supported, "Full screen".
+M
+GUI-MP-07 Patient name labels shall appear at zoom 13 or
+more, or when a nurse is focused. Pins and routes
+shall show tooltips and popups with visit details.
+M
+SRS — Voice Resource Management GUI Enhancement
+Page 7 of 14
+3.4 Route Planner
+ID Requirement Priority
+GUI-MP-08 Scroll-wheel zoom shall only work after the user
+clicks the map, so the page scrolls normally. Zoom
+and scale controls sit bottom right.
+M
+ID Requirement Priority
+GUI-RP-01 A one-row toolbar shall show: title, View switch
+(Plan a route / Saved schedules), Nurse picker,
+Date, Start time, the service area (Rawalpindi &
+Islamabad + buffer km, number of known places)
+and Style.
+M
+GUI-RP-02 The panel shall be on the left at the chosen width,
+760 px high, with the map on the right. With Side
+panel = Hidden the map shall be full width with the
+panel underneath.
+M
+GUI-RP-03 In Plan mode the panel shall have four tabs: Stops,
+Alerts, Schedule, Save & export. Tabs other than
+Stops shall say "Draw a route first" until a route
+exists.
+M
+GUI-RP-04 The Stops tab shall provide a voice recorder, a text
+box with an example, "Read stops & draw route", a
+stops grid (Place, Travel est. min, Visit min; rows
+can be added), a Round trip option with return
+estimate and a pinned "Draw route & check times"
+button, disabled under 2 stops.
+M
+GUI-RP-05 A Voice popover shall offer "Write in English" (Urdu
+speech to English text) and "AI place finder", both
+on by default.
+M
+SRS — Voice Resource Management GUI Enhancement
+Page 8 of 14
+3.5 Paging
+ID Requirement Priority
+GUI-RP-06 The route map shall show green start, blue via and
+red end pins, labelled in order; a round trip shall
+show "1/n" on the start pin. Each leg shall show a
+label coloured by status (ok, warning amber, critical
+red). With no route the map shall show an example
+instruction.
+M
+GUI-RP-07 The Schedule tab shall page the stop table and
+offer a "Full schedule" dialog with distance, traffic
+and address.
+M
+GUI-RP-08 Save & export shall offer a schedule name (default:
+nurse, first and last stop, date), Save schedule
+(disabled until a nurse is picked), Open in Google
+Maps, and CSV, GPX, KML and GeoJSON
+downloads.
+M
+GUI-RP-09 Saved schedules mode shall list saved schedules
+by date range and nurse, paged, and open a saved
+one in Alerts and Schedule tabs with a note that
+the times are as saved.
+M
+GUI-RP-10 Save errors shall keep the route on screen and say
+the user can try again.
+M
+ID Requirement Priority
+GUI-PG-01 Every list and grid shall show at most 15 rows a
+page.
+M
+GUI-PG-02 With more than one page, a pager shall show ‹
+"Page x of y · a–b of n" ›; the arrows shall be
+disabled at the first and last page.
+M
+GUI-PG-03 Editable grids shall remind users to apply changes
+before turning the page.
+M
+SRS — Voice Resource Management GUI Enhancement
+Page 9 of 14
+4. Screen specifications
+Both screens use the same frame: top navigation, a one-row toolbar, then the map beside
+a side panel whose width the user sets in Style.
+The highlighted panel is the part the user resizes (Narrow, Normal, Wide or Hidden). With
+Hidden, the Visit Scheduler map fills the width and the Route Planner panel moves under
+the map.
+Screen layouts · Visit Scheduler and Route Planner
+SRS — Voice Resource Management GUI Enhancement
+Page 10 of 14
+4.1 Layout by screen
+4.2 Visual style
+Region Visit Scheduler Route Planner
+Toolbar 12 controls in one bordered row 7 controls in one bordered row
+KPI strip 7 tiles under the toolbar None; stats sit on the map
+Map Left, 720 px (760 px when panel
+hidden)
+Right, 760 px
+Side
+panel
+Right, 720 px, own scroll Left, 760 px, own scroll
+Panel
+tabs
+Nurses, Patients, Alerts Stops, Alerts, Schedule, Save & export
+(Plan); Alerts, Schedule (Saved)
+Dialogs Emergency, Patients, Nurses, Manual
+planner, Day timeline
+Full schedule
+Popovers Data, Style Voice, Style
+Element Specification
+Theme Light; background #F5F7FA, panels #FFFFFF, text
+#0F172A, borders #E3E8EF, radius 0.7 rem
+Accent Teal #0D9488 by default; Indigo, Blue, Emerald or
+Rose from Style
+Priority colours Emergency #DC2626, High #F59E0B, Normal
+#6366F1, Low #94A3B8
+Nurse colours 12-colour palette, repeated in order; same colour on
+map, list and timeline
+Map tiles Soft (muted), Standard or Grey
+Map cards White, 96% opaque, 12 px radius, soft shadow
+Icons Material icons on buttons and tabs; emoji for
+priority and KPI tiles
+SRS — Voice Resource Management GUI Enhancement
+Page 11 of 14
+5. Non-functional requirements
+Element Specification
+Type System sans serif; base 16 px (Comfortable) or 14.5
+px (Compact)
+ID Category Requirement
+GUI-NF-01 Usability Every main task shall be reachable from the toolbar
+in one click, with no hidden sidebar.
+GUI-NF-02 Usability Every icon-only or toolbar button shall have a
+tooltip that says what it does.
+GUI-NF-03 Usability Lists shall fit the panel without page scrolling (15
+rows a page; side panel 720–760 px with its own
+scroll).
+GUI-NF-04 Usability Disabled actions shall explain why, e.g. Save
+schedule: "Select the nurse first".
+GUI-NF-05 Performance Map interactions (legend toggle, focus, labels, fit,
+full screen) shall run in the browser without
+reloading the page.
+GUI-NF-06 Performance The speech model shall load in the background at
+start-up so the first recording does not wait for it.
+GUI-NF-07 Security Map pages shall load Leaflet and scripts only from
+the app's own origin and use no inline script, so
+they work under script-src 'self' .
+GUI-NF-08 Security All user-entered text shown in HTML or in the map
+shall be escaped. Map data shall be embedded as
+inert JSON with < escaped.
+GUI-NF-09 Security The demo identity shall be labelled as not secure
+login.
+GUI-NF-10 Deployability Static asset URLs shall be relative so the app works
+under an IIS sub-path.
+SRS — Voice Resource Management GUI Enhancement
+Page 12 of 14
+6. Acceptance criteria
+The release is accepted when every check below passes on a desktop browser at 1366 px
+width or wider.
+ID Category Requirement
+GUI-NF-11 Consistency Both screens shall share the toolbar style, side-
+panel widths, Style popover, map cards and pager.
+GUI-NF-12 Accessibility Status shall not rely on colour alone: priorities also
+use icons and words (🚨 Emergency, 🔶 High),
+warnings use ⚠ and "!".
+GUI-NF-13 Reliability If the database is unavailable, the screens shall
+stay usable, say what is unavailable, and keep
+unsaved work on screen.
+GUI-NF-14 Privacy Usage statistics collection shall be off.
+# Check Covers
+AC-01 Opening the app shows the Visit Scheduler, top
+navigation with two items and no left sidebar.
+GUI-SH-01–03
+AC-02 Changing accent, density, map style and side panel
+in Style updates the screen at once and stays after
+switching screens.
+GUI-SH-04–05
+AC-03 Side panel = Hidden shows a full-width map on
+both screens; Wide shows the panel at 60% of the
+map width.
+GUI-VS-04, GUI-RP-02
+AC-04 Auto-plan re-plans the day, the KPI strip updates
+and a toast appears. Fill gaps is disabled when
+nothing is waiting.
+GUI-VS-01–03, 14
+AC-05 Emergency → Dispatch now places the patient
+first; the pin has a pulsing red ring and the
+Emergencies tile updates.
+GUI-VS-11, GUI-MP-02
+SRS — Voice Resource Management GUI Enhancement
+Page 13 of 14
+Open question: confirm the minimum supported screen width and whether tablet use is in
+scope.
+# Check Covers
+AC-06 Focusing a nurse from the list, legend or map
+zooms to that route and dims the others; "Show all"
+restores them.
+GUI-VS-07, GUI-MP-03–04
+AC-07 Legend click hides and shows a nurse with no page
+reload.
+GUI-MP-03, GUI-NF-05
+AC-08 Road route from a nurse's itinerary opens the
+Route Planner with that nurse's stops.
+GUI-VS-08
+AC-09 With 60 patients the Patients tab shows 4 pages;
+arrows disable at each end.
+GUI-PG-01–02
+AC-10 Recording or typing "Start at 9 am from Faizabad,
+to Saddar in 20 minutes, then Blue Area" fills the
+stops grid and draws a route with green start and
+red end pins.
+GUI-RP-04, 06
+AC-11 Save schedule is disabled until a nurse is picked;
+once saved, a success message shows the
+schedule number. CSV, GPX, KML and GeoJSON
+download.
+GUI-RP-08
+AC-12 Map pages load with no browser console CSP
+errors under script-src 'self' .
+GUI-NF-07
+AC-13 With the database stopped, both screens open,
+say what is unavailable and keep the drawn route
+on screen.
+GUI-SH-07, GUI-NF-13
+SRS — Voice Resource Management GUI Enhancement
+Page 14 of 14
+

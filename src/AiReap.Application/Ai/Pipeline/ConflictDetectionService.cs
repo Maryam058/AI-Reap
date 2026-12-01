@@ -55,10 +55,10 @@ public class ConflictDetectionService : IConflictDetectionService
         var sb = new StringBuilder();
         foreach (var artifact in candidates)
         {
-            sb.Append($"{artifact.Code}: {artifact.Title}\n{artifact.DataJson}\n\n");
+            sb.Append($"{artifact.Code}: {artifact.Title}\n{Artifacts.RequirementProvenanceFields.WithoutProvenance(artifact.DataJson)}\n\n");
         }
 
-        var (rawResponse, parsed) = await GenerationSupport.CallAiAndParseAsync<ConflictAiResponse>(
+        var (rawResponse, parsed) = await GenerationSupport.CallAiAndParseLosslessAsync<ConflictAiResponse>(
             _chatClient, _logger, "ConflictDetection", projectId.ToString(), SystemPrompt, sb.ToString(), cancellationToken,
             knownArtifactCodes: candidates.Select(a => a.Code));
 

@@ -1,0 +1,1982 @@
+{
+  "functionalRequirements": [
+    {
+      "title": "The app shall open with the title \"Nurse…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-SH-01",
+      "originalText": "The app shall open with the title \"Nurse Visit Scheduling\", a wide layout and no visible left sidebar.",
+      "originalPriority": "M",
+      "description": "The app shall open with the title \"Nurse Visit Scheduling\", a wide layout and no visible left sidebar.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "The app shall open with the title \"Nurse Visit Scheduling\", a wide layout and no visible left sidebar.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-SH-01"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The app shall open with the title \"Nurse Visit Scheduling\", a wide layout and no visible left sidebar.",
+          "sourceId": "GUI-SH-01",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Navigation shall sit at the top and list…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-SH-02",
+      "originalText": "Navigation shall sit at the top and list only Visit Scheduler (default) and Route Planner, each with an icon and its own URL path ( /visit-scheduler , /route-planner ).",
+      "originalPriority": "M",
+      "description": "Navigation shall sit at the top and list only Visit Scheduler (default) and Route Planner, each with an icon and its own URL path ( /visit-scheduler , /route-planner ).",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Navigation shall sit at the top and list only Visit Scheduler (default) and Route Planner, each with an icon and its own URL path ( /visit-scheduler , /route-planner ).",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-SH-02"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Navigation shall sit at the top and list only Visit Scheduler (default) and Route Planner, each with an icon and its own URL path ( /visit-scheduler , /route-planner ).",
+          "sourceId": "GUI-SH-02",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The app shall show the product logo (large)…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-SH-03",
+      "originalText": "The app shall show the product logo (large) and a compact icon logo when space is tight.",
+      "originalPriority": "M",
+      "description": "The app shall show the product logo (large) and a compact icon logo when space is tight.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "The app shall show the product logo (large) and a compact icon logo when space is tight.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-SH-03"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The app shall show the product logo (large) and a compact icon logo when space is tight.",
+          "sourceId": "GUI-SH-03",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Each screen shall have a Style popover with…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-SH-04",
+      "originalText": "Each screen shall have a Style popover with: Accent colour (Teal, Indigo, Blue, Emerald, Rose), Density (Comfortable 16 px, Compact 14.5 px), Map style (Soft, Standard, Grey) and Side panel (Narrow 32%, Normal 42%, Wide 60%, Hidden).",
+      "originalPriority": "M",
+      "description": "Each screen shall have a Style popover with: Accent colour (Teal, Indigo, Blue, Emerald, Rose), Density (Comfortable 16 px, Compact 14.5 px), Map style (Soft, Standard, Grey) and Side panel (Narrow 32%, Normal 42%, Wide 60%, Hidden).",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Each screen shall have a Style popover with: Accent colour (Teal, Indigo, Blue, Emerald, Rose), Density (Comfortable 16 px, Compact 14.5 px), Map style (Soft, Standard, Grey) and Side panel (Narrow 32%, Normal 42%, Wide 60%, Hidden).",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-SH-04"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Each screen shall have a Style popover with: Accent colour (Teal, Indigo, Blue, Emerald, Rose), Density (Comfortable 16 px, Compact 14.5 px), Map style (Soft, Standard, Grey) and Side panel",
+          "sourceId": "GUI-SH-04",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Style choices shall apply at once, last for…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-SH-05",
+      "originalText": "Style choices shall apply at once, last for the browser session, and default to Teal, Comfortable, Soft and Normal.",
+      "originalPriority": "M",
+      "description": "Style choices shall apply at once, last for the browser session, and default to Teal, Comfortable, Soft and Normal.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Style choices shall apply at once, last for the browser session, and default to Teal, Comfortable, Soft and Normal.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-SH-05"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Style choices shall apply at once, last for the browser session, and default to Teal, Comfortable, Soft and Normal.",
+          "sourceId": "GUI-SH-05",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The Style popover shall include a \"Signed in…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-SH-06",
+      "originalText": "The Style popover shall include a \"Signed in as (demo)\" picker showing name, role and avatar, labelled \"demo identity, not secure login\". The first active user is picked by default.",
+      "originalPriority": "M",
+      "description": "The Style popover shall include a \"Signed in as (demo)\" picker showing name, role and avatar, labelled \"demo identity, not secure login\". The first active user is picked by default.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "The Style popover shall include a \"Signed in as (demo)\" picker showing name, role and avatar, labelled \"demo identity, not secure login\". The first active user is picked by default.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-SH-06"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The Style popover shall include a \"Signed in as (demo)\" picker showing name, role and avatar, labelled \"demo identity, not secure login\". The first active user is picked by default.",
+          "sourceId": "GUI-SH-06",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "If the database is unavailable, the popover shall…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-SH-07",
+      "originalText": "If the database is unavailable, the popover shall say that schedules cannot be saved.",
+      "originalPriority": "M",
+      "description": "If the database is unavailable, the popover shall say that schedules cannot be saved.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "If the database is unavailable, the popover shall say that schedules cannot be saved.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-SH-07"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "If the database is unavailable, the popover shall say that schedules cannot be saved.",
+          "sourceId": "GUI-SH-07",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "A one-row toolbar shall show: title, Visit date…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-VS-01",
+      "originalText": "A one-row toolbar shall show: title, Visit date (DD/MM/YYYY), Auto-plan (primary), Fill gaps, Emergency, Patients, Nurses, Manual, Timeline, Data, Auto re-plan toggle and Style. Every button shall have an icon and a tooltip.",
+      "originalPriority": "M",
+      "description": "A one-row toolbar shall show: title, Visit date (DD/MM/YYYY), Auto-plan (primary), Fill gaps, Emergency, Patients, Nurses, Manual, Timeline, Data, Auto re-plan toggle and Style. Every button shall have an icon and a tooltip.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "A one-row toolbar shall show: title, Visit date (DD/MM/YYYY), Auto-plan (primary), Fill gaps, Emergency, Patients, Nurses, Manual, Timeline, Data, Auto re-plan toggle and Style. Every button shall have an icon and a tooltip.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-01"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "A one-row toolbar shall show: title, Visit date (DD/MM/YYYY), Auto-plan (primary), Fill gaps, Emergency, Patients, Nurses, Manual, Timeline, Data, Auto re-plan toggle and Style. Every button shall have an icon",
+          "sourceId": "GUI-VS-01",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Fill gaps shall be disabled when every patient…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-VS-02",
+      "originalText": "Fill gaps shall be disabled when every patient is scheduled.",
+      "originalPriority": "M",
+      "description": "Fill gaps shall be disabled when every patient is scheduled.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Fill gaps shall be disabled when every patient is scheduled.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-02"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Fill gaps shall be disabled when every patient is scheduled.",
+          "sourceId": "GUI-VS-02",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "A KPI strip shall show: Nurses on duty…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-VS-03",
+      "originalText": "A KPI strip shall show: Nurses on duty, Patients, Emergencies (with first visit time), Not scheduled, Driving (km and hours), On time (%) and Mode (Auto or Manual). Tiles shall change colour by status, e.g. On time turns amber below 95%.",
+      "originalPriority": "M",
+      "description": "A KPI strip shall show: Nurses on duty, Patients, Emergencies (with first visit time), Not scheduled, Driving (km and hours), On time (%) and Mode (Auto or Manual). Tiles shall change colour by status, e.g. On time turns amber below 95%.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "A KPI strip shall show: Nurses on duty, Patients, Emergencies (with first visit time), Not scheduled, Driving (km and hours), On time (%) and Mode (Auto or Manual). Tiles shall change colour by status, e.g. On time turns amber below 95%.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-03"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "A KPI strip shall show: Nurses on duty, Patients, Emergencies (with first visit time), Not scheduled, Driving (km and hours), On time (%) and Mode (Auto or Manual). Tiles shall",
+          "sourceId": "GUI-VS-03",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The board shall show the map and the…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-VS-04",
+      "originalText": "The board shall show the map and the side panel side by side at the chosen width, 720 px high. With Side panel = Hidden the map shall fill the width at 760 px.",
+      "originalPriority": "M",
+      "description": "The board shall show the map and the side panel side by side at the chosen width, 720 px high. With Side panel = Hidden the map shall fill the width at 760 px.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "The board shall show the map and the side panel side by side at the chosen width, 720 px high. With Side panel = Hidden the map shall fill the width at 760 px.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-04"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The board shall show the map and the side panel side by side at the chosen width, 720 px high. With Side panel = Hidden the map shall fill the",
+          "sourceId": "GUI-VS-04",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The side panel shall have three tabs with…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-VS-05",
+      "originalText": "The side panel shall have three tabs with counts: Nurses (n), Patients (n), Alerts (n). The Alerts tab shall show a ⚠ mark when n > 0.",
+      "originalPriority": "M",
+      "description": "The side panel shall have three tabs with counts: Nurses (n), Patients (n), Alerts (n). The Alerts tab shall show a ⚠ mark when n > 0.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "The side panel shall have three tabs with counts: Nurses (n), Patients (n), Alerts (n). The Alerts tab shall show a ⚠ mark when n > 0.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-05"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The side panel shall have three tabs with counts: Nurses (n), Patients (n), Alerts (n). The Alerts tab shall show a ⚠ mark when n > 0.",
+          "sourceId": "GUI-VS-05",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Each nurse row shall show colour bar, avatar…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-VS-06",
+      "originalText": "Each nurse row shall show colour bar, avatar, name, emergency mark, visits/maximum, km, free-from time, warnings, off-duty status, a load bar and one priority dot per visit.",
+      "originalPriority": "M",
+      "description": "Each nurse row shall show colour bar, avatar, name, emergency mark, visits/maximum, km, free-from time, warnings, off-duty status, a load bar and one priority dot per visit.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Each nurse row shall show colour bar, avatar, name, emergency mark, visits/maximum, km, free-from time, warnings, off-duty status, a load bar and one priority dot per visit.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-06"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Each nurse row shall show colour bar, avatar, name, emergency mark, visits/maximum, km, free-from time, warnings, off-duty status, a load bar and one priority dot per visit.",
+          "sourceId": "GUI-VS-06",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Each nurse row shall have a focus button…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-VS-07",
+      "originalText": "Each nurse row shall have a focus button that shows only that nurse's route; pressing it again, or \"show all nurses\", shall restore all routes.",
+      "originalPriority": "M",
+      "description": "Each nurse row shall have a focus button that shows only that nurse's route; pressing it again, or \"show all nurses\", shall restore all routes.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Each nurse row shall have a focus button that shows only that nurse's route; pressing it again, or \"show all nurses\", shall restore all routes.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-07"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Each nurse row shall have a focus button that shows only that nurse's route; pressing it again, or \"show all nurses\", shall restore all routes.",
+          "sourceId": "GUI-VS-07",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Each nurse row shall have an Itinerary expander…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-VS-08",
+      "originalText": "Each nurse row shall have an Itinerary expander (open when focused) with base, shift, skills, driving time, the visits in order and two actions: Best order (disabled under 2 visits) and Road route (opens the day in the Route Planner).",
+      "originalPriority": "M",
+      "description": "Each nurse row shall have an Itinerary expander (open when focused) with base, shift, skills, driving time, the visits in order and two actions: Best order (disabled under 2 visits) and Road route (opens the day in the Route Planner).",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Each nurse row shall have an Itinerary expander (open when focused) with base, shift, skills, driving time, the visits in order and two actions: Best order (disabled under 2 visits) and Road route (opens the day in the Route Planner).",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-08"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Each nurse row shall have an Itinerary expander (open when focused) with base, shift, skills, driving time, the visits in order and two actions: Best order (disabled under 2 visits)",
+          "sourceId": "GUI-VS-08",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The Patients tab shall list all patients by…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-VS-09",
+      "originalText": "The Patients tab shall list all patients by priority then visit time, with sequence badge in the nurse's colour, priority badge, place, need, duration, time and nurse, or \"not scheduled\".",
+      "originalPriority": "M",
+      "description": "The Patients tab shall list all patients by priority then visit time, with sequence badge in the nurse's colour, priority badge, place, need, duration, time and nurse, or \"not scheduled\".",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "The Patients tab shall list all patients by priority then visit time, with sequence badge in the nurse's colour, priority badge, place, need, duration, time and nurse, or \"not scheduled\".",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-09"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The Patients tab shall list all patients by priority then visit time, with sequence badge in the nurse's colour, priority badge, place, need, duration, time and nurse, or \"not scheduled\".",
+          "sourceId": "GUI-VS-09",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The Alerts tab shall list unscheduled patients with…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-VS-10",
+      "originalText": "The Alerts tab shall list unscheduled patients with reasons and rule warnings, offer \"Fill gaps now\", and show a success message when there are none.",
+      "originalPriority": "M",
+      "description": "The Alerts tab shall list unscheduled patients with reasons and rule warnings, offer \"Fill gaps now\", and show a success message when there are none.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "The Alerts tab shall list unscheduled patients with reasons and rule warnings, offer \"Fill gaps now\", and show a success message when there are none.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-10"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The Alerts tab shall list unscheduled patients with reasons and rule warnings, offer \"Fill gaps now\", and show a success message when there are none.",
+          "sourceId": "GUI-VS-10",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Emergency shall open a dialog form; on \"Dispatch…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-VS-11",
+      "originalText": "Emergency shall open a dialog form; on \"Dispatch now\" the patient shall be planned first with the nurse who can arrive soonest. An option shall choose between inserting only this patient and re-planning the day.",
+      "originalPriority": "M",
+      "description": "Emergency shall open a dialog form; on \"Dispatch now\" the patient shall be planned first with the nurse who can arrive soonest. An option shall choose between inserting only this patient and re-planning the day.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Emergency shall open a dialog form; on \"Dispatch now\" the patient shall be planned first with the nurse who can arrive soonest. An option shall choose between inserting only this patient and re-planning the day.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-11"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Emergency shall open a dialog form; on \"Dispatch now\" the patient shall be planned first with the nurse who can arrive soonest. An option shall choose between inserting only this",
+          "sourceId": "GUI-VS-11",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Patients, Nurses, Manual and Timeline shall each open…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-VS-12",
+      "originalText": "Patients, Nurses, Manual and Timeline shall each open a large dialog. Patients and Nurses shall use editable grids with \"Apply changes\"; Manual shall allow move, re-order and lock plus per-nurse Best order and Road route; Timeline shall show a Gantt chart of driving (grey), waiting (light) and visits coloured by priority.",
+      "originalPriority": "M",
+      "description": "Patients, Nurses, Manual and Timeline shall each open a large dialog. Patients and Nurses shall use editable grids with \"Apply changes\"; Manual shall allow move, re-order and lock plus per-nurse Best order and Road route; Timeline shall show a Gantt chart of driving (grey), waiting (light) and visits coloured by priority.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Patients, Nurses, Manual and Timeline shall each open a large dialog. Patients and Nurses shall use editable grids with \"Apply changes\"; Manual shall allow move, re-order and lock plus per-nurse Best order and Road route; Timeline shall show a Gantt chart of driving (grey), waiting (light) and visits coloured by priority.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-12"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Patients, Nurses, Manual and Timeline shall each open a large dialog. Patients and Nurses shall use editable grids with \"Apply changes\"; Manual shall allow move, re-order and lock plus per-nurse",
+          "sourceId": "GUI-VS-12",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The Data popover shall offer sliders for Nurses…",
+      "actor": "Scheduling coordinator",
+      "priority": "Medium",
+      "originalId": "GUI-VS-13",
+      "originalText": "The Data popover shall offer sliders for Nurses (2–12) and Patients (4–60) and \"Generate new data\", which re-plans and shows a toast.",
+      "originalPriority": "S",
+      "description": "The Data popover shall offer sliders for Nurses (2–12) and Patients (4–60) and \"Generate new data\", which re-plans and shows a toast.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "The Data popover shall offer sliders for Nurses (2–12) and Patients (4–60) and \"Generate new data\", which re-plans and shows a toast.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-13"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The Data popover shall offer sliders for Nurses (2–12) and Patients (4–60) and \"Generate new data\", which re-plans and shows a toast.",
+          "sourceId": "GUI-VS-13",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Every action that changes the plan shall confirm…",
+      "actor": "Scheduling coordinator",
+      "priority": "Medium",
+      "originalId": "GUI-VS-14",
+      "originalText": "Every action that changes the plan shall confirm with a toast, e.g. \"All visits re-planned automatically.\"",
+      "originalPriority": "S",
+      "description": "Every action that changes the plan shall confirm with a toast, e.g. \"All visits re-planned automatically.\"",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Every action that changes the plan shall confirm with a toast, e.g. \"All visits re-planned automatically.\"",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-14"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Every action that changes the plan shall confirm with a toast, e.g. \"All visits re-planned automatically.\"",
+          "sourceId": "GUI-VS-14",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "With no nurses, the screen shall show an…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-VS-15",
+      "originalText": "With no nurses, the screen shall show an empty state telling the user to add nurses or generate data.",
+      "originalPriority": "M",
+      "description": "With no nurses, the screen shall show an empty state telling the user to add nurses or generate data.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "With no nurses, the screen shall show an empty state telling the user to add nurses or generate data.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-VS-15"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "With no nurses, the screen shall show an empty state telling the user to add nurses or generate data.",
+          "sourceId": "GUI-VS-15",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The map shall draw each nurse base as…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-MP-01",
+      "originalText": "The map shall draw each nurse base as a rounded square with 🏥 and initials, each route in the nurse's colour with a white outline, and each patient as a numbered pin in visit order.",
+      "originalPriority": "M",
+      "description": "The map shall draw each nurse base as a rounded square with 🏥 and initials, each route in the nurse's colour with a white outline, and each patient as a numbered pin in visit order.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "The map shall draw each nurse base as a rounded square with 🏥 and initials, each route in the nurse's colour with a white outline, and each patient as a numbered pin in visit order.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-MP-01"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The map shall draw each nurse base as a rounded square with 🏥 and initials, each route in the nurse's colour with a white outline, and each patient as a",
+          "sourceId": "GUI-MP-01",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Emergency pins shall have a pulsing red ring…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-MP-02",
+      "originalText": "Emergency pins shall have a pulsing red ring; High an amber ring; unscheduled pins shall be grey, dashed and labelled \"?\"; pins with warnings shall have a red \"!\" badge. Off-duty routes shall be dashed.",
+      "originalPriority": "M",
+      "description": "Emergency pins shall have a pulsing red ring; High an amber ring; unscheduled pins shall be grey, dashed and labelled \"?\"; pins with warnings shall have a red \"!\" badge. Off-duty routes shall be dashed.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Emergency pins shall have a pulsing red ring; High an amber ring; unscheduled pins shall be grey, dashed and labelled \"?\"; pins with warnings shall have a red \"!\" badge. Off-duty routes shall be dashed.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-MP-02"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Emergency pins shall have a pulsing red ring; High an amber ring; unscheduled pins shall be grey, dashed and labelled \"?\"; pins with warnings shall have a red \"!\" badge.",
+          "sourceId": "GUI-MP-02",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "A Nurses legend (top right) shall list each…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-MP-03",
+      "originalText": "A Nurses legend (top right) shall list each nurse with colour and visit count. Click hides or shows a nurse; double-click focuses; \"Show all\" resets and fits the map.",
+      "originalPriority": "M",
+      "description": "A Nurses legend (top right) shall list each nurse with colour and visit count. Click hides or shows a nurse; double-click focuses; \"Show all\" resets and fits the map.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "A Nurses legend (top right) shall list each nurse with colour and visit count. Click hides or shows a nurse; double-click focuses; \"Show all\" resets and fits the map.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-MP-03"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "A Nurses legend (top right) shall list each nurse with colour and visit count. Click hides or shows a nurse; double-click focuses; \"Show all\" resets and fits the map.",
+          "sourceId": "GUI-MP-03",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Clicking a route or a base shall focus…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-MP-04",
+      "originalText": "Clicking a route or a base shall focus that nurse: zoom to the route and dim the others to about 20–25% opacity. Clicking the focused route again shall clear the focus.",
+      "originalPriority": "M",
+      "description": "Clicking a route or a base shall focus that nurse: zoom to the route and dim the others to about 20–25% opacity. Clicking the focused route again shall clear the focus.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Clicking a route or a base shall focus that nurse: zoom to the route and dim the others to about 20–25% opacity. Clicking the focused route again shall clear the focus.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-MP-04"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Clicking a route or a base shall focus that nurse: zoom to the route and dim the others to about 20–25% opacity. Clicking the focused route again shall clear the",
+          "sourceId": "GUI-MP-04",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "A stats card (top left) shall show visits…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-MP-05",
+      "originalText": "A stats card (top left) shall show visits, nurses, km, emergencies and, when any, waiting patients. A key (bottom left) shall explain the pin styles.",
+      "originalPriority": "M",
+      "description": "A stats card (top left) shall show visits, nurses, km, emergencies and, when any, waiting patients. A key (bottom left) shall explain the pin styles.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "A stats card (top left) shall show visits, nurses, km, emergencies and, when any, waiting patients. A key (bottom left) shall explain the pin styles.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-MP-05"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "A stats card (top left) shall show visits, nurses, km, emergencies and, when any, waiting patients. A key (bottom left) shall explain the pin styles.",
+          "sourceId": "GUI-MP-05",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "A tools card shall offer \"Fit all\" and…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-MP-06",
+      "originalText": "A tools card shall offer \"Fit all\" and, where supported, \"Full screen\".",
+      "originalPriority": "M",
+      "description": "A tools card shall offer \"Fit all\" and, where supported, \"Full screen\".",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "A tools card shall offer \"Fit all\" and, where supported, \"Full screen\".",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-MP-06"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "A tools card shall offer \"Fit all\" and, where supported, \"Full screen\".",
+          "sourceId": "GUI-MP-06",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Patient name labels shall appear at zoom 13…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-MP-07",
+      "originalText": "Patient name labels shall appear at zoom 13 or more, or when a nurse is focused. Pins and routes shall show tooltips and popups with visit details.",
+      "originalPriority": "M",
+      "description": "Patient name labels shall appear at zoom 13 or more, or when a nurse is focused. Pins and routes shall show tooltips and popups with visit details.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Patient name labels shall appear at zoom 13 or more, or when a nurse is focused. Pins and routes shall show tooltips and popups with visit details.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-MP-07"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Patient name labels shall appear at zoom 13 or more, or when a nurse is focused. Pins and routes shall show tooltips and popups with visit details.",
+          "sourceId": "GUI-MP-07",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Scroll-wheel zoom shall only work after the user…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-MP-08",
+      "originalText": "Scroll-wheel zoom shall only work after the user clicks the map, so the page scrolls normally. Zoom and scale controls sit bottom right.",
+      "originalPriority": "M",
+      "description": "Scroll-wheel zoom shall only work after the user clicks the map, so the page scrolls normally. Zoom and scale controls sit bottom right.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Scroll-wheel zoom shall only work after the user clicks the map, so the page scrolls normally. Zoom and scale controls sit bottom right.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-MP-08"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Scroll-wheel zoom shall only work after the user clicks the map, so the page scrolls normally. Zoom and scale controls sit bottom right.",
+          "sourceId": "GUI-MP-08",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "A one-row toolbar shall show: title, View switch…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-RP-01",
+      "originalText": "A one-row toolbar shall show: title, View switch (Plan a route / Saved schedules), Nurse picker, Date, Start time, the service area (Rawalpindi & Islamabad + buffer km, number of known places) and Style.",
+      "originalPriority": "M",
+      "description": "A one-row toolbar shall show: title, View switch (Plan a route / Saved schedules), Nurse picker, Date, Start time, the service area (Rawalpindi & Islamabad + buffer km, number of known places) and Style.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "A one-row toolbar shall show: title, View switch (Plan a route / Saved schedules), Nurse picker, Date, Start time, the service area (Rawalpindi & Islamabad + buffer km, number of known places) and Style.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-RP-01"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "A one-row toolbar shall show: title, View switch (Plan a route / Saved schedules), Nurse picker, Date, Start time, the service area (Rawalpindi & Islamabad + buffer km, number of",
+          "sourceId": "GUI-RP-01",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The panel shall be on the left at…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-RP-02",
+      "originalText": "The panel shall be on the left at the chosen width, 760 px high, with the map on the right. With Side panel = Hidden the map shall be full width with the panel underneath.",
+      "originalPriority": "M",
+      "description": "The panel shall be on the left at the chosen width, 760 px high, with the map on the right. With Side panel = Hidden the map shall be full width with the panel underneath.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "The panel shall be on the left at the chosen width, 760 px high, with the map on the right. With Side panel = Hidden the map shall be full width with the panel underneath.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-RP-02"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The panel shall be on the left at the chosen width, 760 px high, with the map on the right. With Side panel = Hidden the map shall be full",
+          "sourceId": "GUI-RP-02",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "In Plan mode the panel shall have four…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-RP-03",
+      "originalText": "In Plan mode the panel shall have four tabs: Stops, Alerts, Schedule, Save & export. Tabs other than Stops shall say \"Draw a route first\" until a route exists.",
+      "originalPriority": "M",
+      "description": "In Plan mode the panel shall have four tabs: Stops, Alerts, Schedule, Save & export. Tabs other than Stops shall say \"Draw a route first\" until a route exists.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "In Plan mode the panel shall have four tabs: Stops, Alerts, Schedule, Save & export. Tabs other than Stops shall say \"Draw a route first\" until a route exists.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-RP-03"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "In Plan mode the panel shall have four tabs: Stops, Alerts, Schedule, Save & export. Tabs other than Stops shall say \"Draw a route first\" until a route exists.",
+          "sourceId": "GUI-RP-03",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The Stops tab shall provide a voice recorder…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-RP-04",
+      "originalText": "The Stops tab shall provide a voice recorder, a text box with an example, \"Read stops & draw route\", a stops grid (Place, Travel est. min, Visit min; rows can be added), a Round trip option with return estimate and a pinned \"Draw route & check times\" button, disabled under 2 stops.",
+      "originalPriority": "M",
+      "description": "The Stops tab shall provide a voice recorder, a text box with an example, \"Read stops & draw route\", a stops grid (Place, Travel est. min, Visit min; rows can be added), a Round trip option with return estimate and a pinned \"Draw route & check times\" button, disabled under 2 stops.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "The Stops tab shall provide a voice recorder, a text box with an example, \"Read stops & draw route\", a stops grid (Place, Travel est. min, Visit min; rows can be added), a Round trip option with return estimate and a pinned \"Draw route & check times\" button, disabled under 2 stops.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-RP-04"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The Stops tab shall provide a voice recorder, a text box with an example, \"Read stops & draw route\", a stops grid (Place, Travel est. min, Visit min; rows can",
+          "sourceId": "GUI-RP-04",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "A Voice popover shall offer \"Write in English\"…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-RP-05",
+      "originalText": "A Voice popover shall offer \"Write in English\" (Urdu speech to English text) and \"AI place finder\", both on by default.",
+      "originalPriority": "M",
+      "description": "A Voice popover shall offer \"Write in English\" (Urdu speech to English text) and \"AI place finder\", both on by default.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "A Voice popover shall offer \"Write in English\" (Urdu speech to English text) and \"AI place finder\", both on by default.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-RP-05"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "A Voice popover shall offer \"Write in English\" (Urdu speech to English text) and \"AI place finder\", both on by default.",
+          "sourceId": "GUI-RP-05",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The route map shall show green start, blue…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-RP-06",
+      "originalText": "The route map shall show green start, blue via and red end pins, labelled in order; a round trip shall show \"1/n\" on the start pin. Each leg shall show a label coloured by status (ok, warning amber, critical red). With no route the map shall show an example instruction.",
+      "originalPriority": "M",
+      "description": "The route map shall show green start, blue via and red end pins, labelled in order; a round trip shall show \"1/n\" on the start pin. Each leg shall show a label coloured by status (ok, warning amber, critical red). With no route the map shall show an example instruction.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "The route map shall show green start, blue via and red end pins, labelled in order; a round trip shall show \"1/n\" on the start pin. Each leg shall show a label coloured by status (ok, warning amber, critical red). With no route the map shall show an example instruction.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-RP-06"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The route map shall show green start, blue via and red end pins, labelled in order; a round trip shall show \"1/n\" on the start pin. Each leg shall show",
+          "sourceId": "GUI-RP-06",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The Schedule tab shall page the stop table…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-RP-07",
+      "originalText": "The Schedule tab shall page the stop table and offer a \"Full schedule\" dialog with distance, traffic and address.",
+      "originalPriority": "M",
+      "description": "The Schedule tab shall page the stop table and offer a \"Full schedule\" dialog with distance, traffic and address.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "The Schedule tab shall page the stop table and offer a \"Full schedule\" dialog with distance, traffic and address.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-RP-07"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The Schedule tab shall page the stop table and offer a \"Full schedule\" dialog with distance, traffic and address.",
+          "sourceId": "GUI-RP-07",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Save & export shall offer a schedule name…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-RP-08",
+      "originalText": "Save & export shall offer a schedule name (default: nurse, first and last stop, date), Save schedule (disabled until a nurse is picked), Open in Google Maps, and CSV, GPX, KML and GeoJSON downloads.",
+      "originalPriority": "M",
+      "description": "Save & export shall offer a schedule name (default: nurse, first and last stop, date), Save schedule (disabled until a nurse is picked), Open in Google Maps, and CSV, GPX, KML and GeoJSON downloads.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Save & export shall offer a schedule name (default: nurse, first and last stop, date), Save schedule (disabled until a nurse is picked), Open in Google Maps, and CSV, GPX, KML and GeoJSON downloads.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-RP-08"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Save & export shall offer a schedule name (default: nurse, first and last stop, date), Save schedule (disabled until a nurse is picked), Open in Google Maps, and CSV, GPX,",
+          "sourceId": "GUI-RP-08",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Saved schedules mode shall list saved schedules by…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-RP-09",
+      "originalText": "Saved schedules mode shall list saved schedules by date range and nurse, paged, and open a saved one in Alerts and Schedule tabs with a note that the times are as saved.",
+      "originalPriority": "M",
+      "description": "Saved schedules mode shall list saved schedules by date range and nurse, paged, and open a saved one in Alerts and Schedule tabs with a note that the times are as saved.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Saved schedules mode shall list saved schedules by date range and nurse, paged, and open a saved one in Alerts and Schedule tabs with a note that the times are as saved.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-RP-09"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Saved schedules mode shall list saved schedules by date range and nurse, paged, and open a saved one in Alerts and Schedule tabs with a note that the times are",
+          "sourceId": "GUI-RP-09",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Save errors shall keep the route on screen…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-RP-10",
+      "originalText": "Save errors shall keep the route on screen and say the user can try again.",
+      "originalPriority": "M",
+      "description": "Save errors shall keep the route on screen and say the user can try again.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Save errors shall keep the route on screen and say the user can try again.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-RP-10"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Save errors shall keep the route on screen and say the user can try again.",
+          "sourceId": "GUI-RP-10",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Every list and grid shall show at most…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-PG-01",
+      "originalText": "Every list and grid shall show at most 15 rows a page.",
+      "originalPriority": "M",
+      "description": "Every list and grid shall show at most 15 rows a page.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Every list and grid shall show at most 15 rows a page.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-PG-01"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Every list and grid shall show at most 15 rows a page.",
+          "sourceId": "GUI-PG-01",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "With more than one page, a pager shall…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-PG-02",
+      "originalText": "With more than one page, a pager shall show ‹ \"Page x of y · a–b of n\" ›; the arrows shall be disabled at the first and last page.",
+      "originalPriority": "M",
+      "description": "With more than one page, a pager shall show ‹ \"Page x of y · a–b of n\" ›; the arrows shall be disabled at the first and last page.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "With more than one page, a pager shall show ‹ \"Page x of y · a–b of n\" ›; the arrows shall be disabled at the first and last page.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-PG-02"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "With more than one page, a pager shall show ‹ \"Page x of y · a–b of n\" ›; the arrows shall be disabled at the first and last page.",
+          "sourceId": "GUI-PG-02",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Editable grids shall remind users to apply changes…",
+      "actor": "Scheduling coordinator",
+      "priority": "High",
+      "originalId": "GUI-PG-03",
+      "originalText": "Editable grids shall remind users to apply changes before turning the page.",
+      "originalPriority": "M",
+      "description": "Editable grids shall remind users to apply changes before turning the page.",
+      "preconditions": null,
+      "inputs": null,
+      "processing": null,
+      "expectedResult": "Editable grids shall remind users to apply changes before turning the page.",
+      "dependencies": [],
+      "businessObjectiveCodes": [],
+      "sourceReferences": [],
+      "sourceIds": [
+        "GUI-PG-03"
+      ],
+      "dependsOnSourceIds": [],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Editable grids shall remind users to apply changes before turning the page.",
+          "sourceId": "GUI-PG-03",
+          "ref": null
+        }
+      ]
+    }
+  ],
+  "nonFunctionalRequirements": [
+    {
+      "title": "Every main task shall be reachable from the…",
+      "category": "Usability",
+      "originalId": "GUI-NF-01",
+      "originalText": "Every main task shall be reachable from the toolbar in one click, with no hidden sidebar.",
+      "originalPriority": null,
+      "originalCategory": null,
+      "description": "Every main task shall be reachable from the toolbar in one click, with no hidden sidebar.",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-01"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Every main task shall be reachable from the toolbar in one click, with no hidden sidebar.",
+          "sourceId": "GUI-NF-01",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Every icon-only or toolbar button shall have a…",
+      "category": "Usability",
+      "originalId": "GUI-NF-02",
+      "originalText": "Every icon-only or toolbar button shall have a tooltip that says what it does.",
+      "originalPriority": null,
+      "originalCategory": null,
+      "description": "Every icon-only or toolbar button shall have a tooltip that says what it does.",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-02"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Every icon-only or toolbar button shall have a tooltip that says what it does.",
+          "sourceId": "GUI-NF-02",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Lists shall fit the panel without page scrolling…",
+      "category": "Usability",
+      "originalId": "GUI-NF-03",
+      "originalText": "Lists shall fit the panel without page scrolling (15 rows a page; side panel 720–760 px with its own scroll).",
+      "originalPriority": null,
+      "originalCategory": null,
+      "description": "Lists shall fit the panel without page scrolling (15 rows a page; side panel 720–760 px with its own scroll).",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-03"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Lists shall fit the panel without page scrolling (15 rows a page; side panel 720–760 px with its own scroll).",
+          "sourceId": "GUI-NF-03",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Disabled actions shall explain why, e.g. Save schedule…",
+      "category": "Usability",
+      "originalId": "GUI-NF-04",
+      "originalText": "Disabled actions shall explain why, e.g. Save schedule: \"Select the nurse first\".",
+      "originalPriority": null,
+      "originalCategory": null,
+      "description": "Disabled actions shall explain why, e.g. Save schedule: \"Select the nurse first\".",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-04"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Disabled actions shall explain why, e.g. Save schedule: \"Select the nurse first\".",
+          "sourceId": "GUI-NF-04",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Map interactions (legend toggle, focus, labels, fit, full…",
+      "category": "Performance",
+      "originalId": "GUI-NF-05",
+      "originalText": "Map interactions (legend toggle, focus, labels, fit, full screen) shall run in the browser without reloading the page.",
+      "originalPriority": null,
+      "originalCategory": null,
+      "description": "Map interactions (legend toggle, focus, labels, fit, full screen) shall run in the browser without reloading the page.",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-05"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Map interactions (legend toggle, focus, labels, fit, full screen) shall run in the browser without reloading the page.",
+          "sourceId": "GUI-NF-05",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The speech model shall load in the background…",
+      "category": "Performance",
+      "originalId": "GUI-NF-06",
+      "originalText": "The speech model shall load in the background at start-up so the first recording does not wait for it.",
+      "originalPriority": null,
+      "originalCategory": null,
+      "description": "The speech model shall load in the background at start-up so the first recording does not wait for it.",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-06"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The speech model shall load in the background at start-up so the first recording does not wait for it.",
+          "sourceId": "GUI-NF-06",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Map pages shall load Leaflet and scripts only…",
+      "category": "Security",
+      "originalId": "GUI-NF-07",
+      "originalText": "Map pages shall load Leaflet and scripts only from the app's own origin and use no inline script, so they work under script-src 'self' .",
+      "originalPriority": null,
+      "originalCategory": null,
+      "description": "Map pages shall load Leaflet and scripts only from the app's own origin and use no inline script, so they work under script-src 'self' .",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-07"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Map pages shall load Leaflet and scripts only from the app's own origin and use no inline script, so they work under script-src 'self' .",
+          "sourceId": "GUI-NF-07",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "All user-entered text shown in HTML or in…",
+      "category": "Security",
+      "originalId": "GUI-NF-08",
+      "originalText": "All user-entered text shown in HTML or in the map shall be escaped. Map data shall be embedded as inert JSON with < escaped.",
+      "originalPriority": null,
+      "originalCategory": null,
+      "description": "All user-entered text shown in HTML or in the map shall be escaped. Map data shall be embedded as inert JSON with < escaped.",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-08"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "All user-entered text shown in HTML or in the map shall be escaped. Map data shall be embedded as inert JSON with < escaped.",
+          "sourceId": "GUI-NF-08",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "The demo identity shall be labelled as not…",
+      "category": "Security",
+      "originalId": "GUI-NF-09",
+      "originalText": "The demo identity shall be labelled as not secure login.",
+      "originalPriority": null,
+      "originalCategory": null,
+      "description": "The demo identity shall be labelled as not secure login.",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-09"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "The demo identity shall be labelled as not secure login.",
+          "sourceId": "GUI-NF-09",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Static asset URLs shall be relative so the…",
+      "category": "Maintainability",
+      "originalId": "GUI-NF-10",
+      "originalText": "Static asset URLs shall be relative so the app works under an IIS sub-path.",
+      "originalPriority": null,
+      "originalCategory": "Deployability",
+      "description": "Static asset URLs shall be relative so the app works under an IIS sub-path.",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-10"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Static asset URLs shall be relative so the app works under an IIS sub-path.",
+          "sourceId": "GUI-NF-10",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Both screens shall share the toolbar style, side-panel…",
+      "category": "Usability",
+      "originalId": "GUI-NF-11",
+      "originalText": "Both screens shall share the toolbar style, side-panel widths, Style popover, map cards and pager.",
+      "originalPriority": null,
+      "originalCategory": "Consistency",
+      "description": "Both screens shall share the toolbar style, side-panel widths, Style popover, map cards and pager.",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-11"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Both screens shall share the toolbar style, side-panel widths, Style popover, map cards and pager.",
+          "sourceId": "GUI-NF-11",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Status shall not rely on colour alone: priorities…",
+      "category": "Usability",
+      "originalId": "GUI-NF-12",
+      "originalText": "Status shall not rely on colour alone: priorities also use icons and words (🚨 Emergency, 🔶 High), warnings use ⚠ and \"!\".",
+      "originalPriority": null,
+      "originalCategory": "Accessibility",
+      "description": "Status shall not rely on colour alone: priorities also use icons and words (🚨 Emergency, 🔶 High), warnings use ⚠ and \"!\".",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-12"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Status shall not rely on colour alone: priorities also use icons and words (🚨 Emergency, 🔶 High), warnings use ⚠ and \"!\".",
+          "sourceId": "GUI-NF-12",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "If the database is unavailable, the screens shall…",
+      "category": "Reliability",
+      "originalId": "GUI-NF-13",
+      "originalText": "If the database is unavailable, the screens shall stay usable, say what is unavailable, and keep unsaved work on screen.",
+      "originalPriority": null,
+      "originalCategory": null,
+      "description": "If the database is unavailable, the screens shall stay usable, say what is unavailable, and keep unsaved work on screen.",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-13"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "If the database is unavailable, the screens shall stay usable, say what is unavailable, and keep unsaved work on screen.",
+          "sourceId": "GUI-NF-13",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Usage statistics collection shall be off.",
+      "category": "Privacy",
+      "originalId": "GUI-NF-14",
+      "originalText": "Usage statistics collection shall be off.",
+      "originalPriority": null,
+      "originalCategory": null,
+      "description": "Usage statistics collection shall be off.",
+      "targetValue": null,
+      "targetOrigin": null,
+      "sourceIds": [
+        "GUI-NF-14"
+      ],
+      "requirementOrigin": "explicit",
+      "derivationNote": null,
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Usage statistics collection shall be off.",
+          "sourceId": "GUI-NF-14",
+          "ref": null
+        }
+      ]
+    }
+  ],
+  "statedAcceptanceCriteria": [
+    {
+      "title": "Opening the app shows the Visit Scheduler, top…",
+      "originalId": "AC-01",
+      "originalText": "Opening the app shows the Visit Scheduler, top navigation with two items and no left sidebar.",
+      "covers": "GUI-SH-01–03",
+      "coversSourceIds": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Opening the app shows the Visit Scheduler, top navigation with two items and no left sidebar.",
+          "sourceId": "AC-01",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Changing accent, density, map style and side panel…",
+      "originalId": "AC-02",
+      "originalText": "Changing accent, density, map style and side panel in Style updates the screen at once and stays after switching screens.",
+      "covers": "GUI-SH-04–05",
+      "coversSourceIds": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Changing accent, density, map style and side panel in Style updates the screen at once and stays after switching screens.",
+          "sourceId": "AC-02",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Side panel = Hidden shows a full-width map…",
+      "originalId": "AC-03",
+      "originalText": "Side panel = Hidden shows a full-width map on both screens; Wide shows the panel at 60% of the map width.",
+      "covers": "GUI-VS-04, GUI-RP-02",
+      "coversSourceIds": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Side panel = Hidden shows a full-width map on both screens; Wide shows the panel at 60% of the map width.",
+          "sourceId": "AC-03",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Auto-plan re-plans the day, the KPI strip updates…",
+      "originalId": "AC-04",
+      "originalText": "Auto-plan re-plans the day, the KPI strip updates and a toast appears. Fill gaps is disabled when nothing is waiting.",
+      "covers": "GUI-VS-01–03, 14",
+      "coversSourceIds": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Auto-plan re-plans the day, the KPI strip updates and a toast appears. Fill gaps is disabled when nothing is waiting.",
+          "sourceId": "AC-04",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Emergency → Dispatch now places the patient first…",
+      "originalId": "AC-05",
+      "originalText": "Emergency → Dispatch now places the patient first; the pin has a pulsing red ring and the Emergencies tile updates.",
+      "covers": "GUI-VS-11, GUI-MP-02",
+      "coversSourceIds": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Emergency → Dispatch now places the patient first; the pin has a pulsing red ring and the Emergencies tile updates.",
+          "sourceId": "AC-05",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Focusing a nurse from the list, legend or…",
+      "originalId": "AC-06",
+      "originalText": "Focusing a nurse from the list, legend or map zooms to that route and dims the others; \"Show all\" restores them.",
+      "covers": "GUI-VS-07, GUI-MP-03–04",
+      "coversSourceIds": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Focusing a nurse from the list, legend or map zooms to that route and dims the others; \"Show all\" restores them.",
+          "sourceId": "AC-06",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Legend click hides and shows a nurse with…",
+      "originalId": "AC-07",
+      "originalText": "Legend click hides and shows a nurse with no page reload.",
+      "covers": "GUI-MP-03, GUI-NF-05",
+      "coversSourceIds": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Legend click hides and shows a nurse with no page reload.",
+          "sourceId": "AC-07",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Road route from a nurse's itinerary opens the…",
+      "originalId": "AC-08",
+      "originalText": "Road route from a nurse's itinerary opens the Route Planner with that nurse's stops.",
+      "covers": "GUI-VS-08",
+      "coversSourceIds": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Road route from a nurse's itinerary opens the Route Planner with that nurse's stops.",
+          "sourceId": "AC-08",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "With 60 patients the Patients tab shows 4…",
+      "originalId": "AC-09",
+      "originalText": "With 60 patients the Patients tab shows 4 pages; arrows disable at each end.",
+      "covers": "GUI-PG-01–02",
+      "coversSourceIds": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "With 60 patients the Patients tab shows 4 pages; arrows disable at each end.",
+          "sourceId": "AC-09",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Recording or typing \"Start at 9 am from…",
+      "originalId": "AC-10",
+      "originalText": "Recording or typing \"Start at 9 am from Faizabad, to Saddar in 20 minutes, then Blue Area\" fills the stops grid and draws a route with green start and red end pins.",
+      "covers": "GUI-RP-04, 06",
+      "coversSourceIds": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Recording or typing \"Start at 9 am from Faizabad, to Saddar in 20 minutes, then Blue Area\" fills the stops grid and draws a route with green start and red",
+          "sourceId": "AC-10",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Save schedule is disabled until a nurse is…",
+      "originalId": "AC-11",
+      "originalText": "Save schedule is disabled until a nurse is picked; once saved, a success message shows the schedule number. CSV, GPX, KML and GeoJSON download.",
+      "covers": "GUI-RP-08",
+      "coversSourceIds": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Save schedule is disabled until a nurse is picked; once saved, a success message shows the schedule number. CSV, GPX, KML and GeoJSON download.",
+          "sourceId": "AC-11",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "Map pages load with no browser console CSP…",
+      "originalId": "AC-12",
+      "originalText": "Map pages load with no browser console CSP errors under script-src 'self' .",
+      "covers": "GUI-NF-07",
+      "coversSourceIds": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Map pages load with no browser console CSP errors under script-src 'self' .",
+          "sourceId": "AC-12",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "title": "With the database stopped, both screens open, say…",
+      "originalId": "AC-13",
+      "originalText": "With the database stopped, both screens open, say what is unavailable and keep the drawn route on screen.",
+      "covers": "GUI-SH-07, GUI-NF-13",
+      "coversSourceIds": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "With the database stopped, both screens open, say what is unavailable and keep the drawn route on screen.",
+          "sourceId": "AC-13",
+          "ref": null
+        }
+      ]
+    }
+  ],
+  "suggestedRequirements": [
+    {
+      "type": "NonFunctional",
+      "title": "Supported screen widths and tablet use",
+      "description": "State the minimum supported screen width and whether tablets are supported.",
+      "actor": null,
+      "category": "Usability",
+      "targetValue": null,
+      "reason": "The SRS leaves the minimum width and tablet use as an open question.",
+      "gapType": "ambiguous",
+      "relatedSourceIds": [],
+      "businessObjectiveCodes": [],
+      "requirementOrigin": "derived",
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "confirm the minimum supported screen width and whether tablet use is in scope",
+          "sourceId": null,
+          "ref": null
+        }
+      ]
+    },
+    {
+      "type": "NonFunctional",
+      "title": "Map load time target",
+      "description": "The schedule and route maps should finish loading within a stated time on a typical connection.",
+      "actor": null,
+      "category": "Performance",
+      "targetValue": "under 3 seconds",
+      "reason": "Map performance is required but no measurable load-time target is stated.",
+      "gapType": "nfr_gap",
+      "relatedSourceIds": [
+        "GUI-NF-05"
+      ],
+      "businessObjectiveCodes": [],
+      "requirementOrigin": "derived",
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Map interactions (legend toggle, focus, labels, fit, full screen) shall run in the browser without reloading the page.",
+          "sourceId": "GUI-NF-05",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "type": "AcceptanceCriterion",
+      "title": "Save error keeps the route on screen",
+      "description": "With the database failing during Save schedule, the route stays on screen and a message says the user can try again.",
+      "actor": null,
+      "category": null,
+      "targetValue": null,
+      "reason": "GUI-RP-10 is not verified by any acceptance criterion in the SRS.",
+      "gapType": "missing_acceptance",
+      "relatedSourceIds": [
+        "GUI-RP-10"
+      ],
+      "businessObjectiveCodes": [],
+      "requirementOrigin": "derived",
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Save errors shall keep the route on screen and say the user can try again.",
+          "sourceId": "GUI-RP-10",
+          "ref": null
+        }
+      ]
+    },
+    {
+      "type": "Functional",
+      "title": "Fill gaps disabled when every patient is scheduled",
+      "description": "Fill gaps shall be disabled when every patient is scheduled.",
+      "actor": "Scheduling coordinator",
+      "category": null,
+      "targetValue": null,
+      "reason": "Restates a stated requirement in other words.",
+      "gapType": "missing_capability",
+      "relatedSourceIds": [
+        "GUI-VS-02"
+      ],
+      "businessObjectiveCodes": [],
+      "requirementOrigin": "derived",
+      "assumedClarifications": [],
+      "evidence": [
+        {
+          "from": "srs",
+          "quote": "Fill gaps shall be disabled when every patient is scheduled.",
+          "sourceId": "GUI-VS-02",
+          "ref": null
+        }
+      ]
+    }
+  ]
+}
