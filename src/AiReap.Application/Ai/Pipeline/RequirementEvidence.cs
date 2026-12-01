@@ -204,6 +204,63 @@ public sealed class RequirementEvidence
         return result;
     }
 
+    // ---- short quotes of an extracted requirement ------------------------------------------------
+
+    public const string TooShort = "too_short";
+
+    // An extracted requirement's "srs" quote that failed only for being too short (a 2-3 word fragment such
+    // as "Every button") proves nothing on its own - but the requirement also carries its originalText, which
+    // RequirementExtraction only ever stores when it is the source's own words. When the short quote's words
+    // sit inside that text, the sentence of the original text that contains them (or, failing a sentence of
+    // usable length, the whole original text) is checked in its place: at the quote's cited ID, or the
+    // requirement's own ID. Only a sentence that verifies is used; the model's fragment is kept in
+    // ExpandedFrom. Every other quote and result is left exactly as it was, so this can only turn a
+    // too-short quote into a verified one - never weaken a check. Returns the item's status recomputed.
+    public (string Status, List<EvidenceQuotePayload> Quotes) ExpandShortQuotes(
+        IReadOnlyList<EvidenceQuotePayload> quotes, string? originalText, string? originalId)
+    {
+        var result = quotes.Select(q => IsExpandable(q) && !string.IsNullOrWhiteSpace(originalText)
+                ? Expand(q, originalText!, originalId) ?? q
+                : q)
+            .ToList();
+        var status = result.Count == 0 ? None : result.All(IsVerified) ? Verified : Unverified;
+        return (status, result);
+    }
+
+    private static bool IsExpandable(EvidenceQuotePayload quote) =>
+        quote.Status == Unverified && quote.Reason == TooShort && IsFrom(quote, FromSrs) && !string.IsNullOrWhiteSpace(quote.Quote);
+
+    private EvidenceQuotePayload? Expand(EvidenceQuotePayload quote, string originalText, string? originalId)
+    {
+        var fragment = $" {SourceEvidence.Normalize(quote.Quote)} ";
+        if (fragment.Trim().Length == 0) return null;
+
+        var at = string.IsNullOrWhiteSpace(quote.SourceId) ? (string.IsNullOrWhiteSpace(originalId) ? null : originalId) : quote.SourceId;
+        var candidates = SentencesOf(originalText).Append(originalText.Trim())
+            .Where(c => $" {SourceEvidence.Normalize(c)} ".Contains(fragment, StringComparison.Ordinal))
+            .Where(c => WordCount(c) is >= SourceEvidence.MinQuoteWords and <= MaxQuoteWords)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(WordCount);
+        foreach (var candidate in candidates)
+        {
+            var check = _source.Check(candidate, at);
+            if (check.Status != EvidenceStatus.Verified) continue;
+            var expanded = Apply(new EvidenceQuotePayload { From = quote.From, Quote = candidate, SourceId = quote.SourceId, Ref = quote.Ref }, check);
+            expanded.ExpandedFrom = quote.Quote;
+            return expanded;
+        }
+
+        return null;
+    }
+
+    private static int WordCount(string text) => SourceEvidence.Tokenize(text).Count(t => t.IsWord);
+
+    // Sentences of a text: split after . ! ? or ; followed by whitespace. Each is a verbatim slice.
+    private static IEnumerable<string> SentencesOf(string text) =>
+        System.Text.RegularExpressions.Regex.Split(text.Trim(), @"(?<=[.!?;])\s+")
+            .Select(s => s.Trim())
+            .Where(s => s.Length > 0);
+
     public static bool IsVerified(EvidenceQuotePayload quote) => quote.Status == Verified;
 
     private static bool IsFrom(EvidenceQuotePayload quote, string from) =>

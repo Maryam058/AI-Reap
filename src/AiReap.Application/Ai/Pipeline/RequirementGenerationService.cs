@@ -700,6 +700,19 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
         var nfrOriginal = extractedNfrs.ToDictionary(i => i,
             i => extraction.Resolve(i.OriginalId, i.SourceIds, i.OriginalText, i.OriginalPriority, i.Evidence), ReferenceEqualityComparer.Instance);
 
+        // A quote too short to check ("Every button") is replaced by the sentence of the requirement's verified
+        // original text that contains it, when that sentence verifies in the source (RequirementEvidence.
+        // ExpandShortQuotes). Otherwise a requirement copied word for word from the source could not be approved.
+        foreach (var item in extractedFrs)
+        {
+            frEvidence[item] = evidence.ExpandShortQuotes(frEvidence[item].Quotes, frOriginal[item].Text, frOriginal[item].Id);
+        }
+
+        foreach (var item in extractedNfrs)
+        {
+            nfrEvidence[item] = evidence.ExpandShortQuotes(nfrEvidence[item].Quotes, nfrOriginal[item].Text, nfrOriginal[item].Id);
+        }
+
         // v6 — stated acceptance criteria. What the source itself holds (SourceRequirementInventory) decides:
         //   - a criterion is saved only when its words verify in the source; one whose ID the source files as
         //     a functional or non-functional requirement (GUI-NF-11 printed under "6. Acceptance criteria") is

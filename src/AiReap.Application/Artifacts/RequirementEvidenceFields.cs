@@ -27,6 +27,7 @@ public static class RequirementEvidenceFields
     private const string CheckKey = "EvidenceCheck";
     private const string TargetSupportKey = "TargetSupport";
     private const string QuoteKey = "Quote";
+    private const string ExpandedFromKey = "ExpandedFrom";
     private const string RefKey = "Ref";
     private const string FromKey = "From";
 
@@ -111,6 +112,7 @@ public static class RequirementEvidenceFields
         {
             var isExcerpt = string.Equals(Text(quote, FromKey)?.Trim(), RequirementEvidence.FromExcerpt, StringComparison.OrdinalIgnoreCase);
             Remove(quote, QuoteKey);
+            Remove(quote, ExpandedFromKey); // the model's fragment is quote text too
             if (isExcerpt) Remove(quote, RefKey);
             quote["QuoteWithheld"] = true;
         }

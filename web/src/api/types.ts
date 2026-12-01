@@ -373,6 +373,8 @@ export interface EvidenceQuote {
   matchMode?: 'strict' | 'spacing_tolerant' | null;
   matchCount?: number;
   quoteWithheld?: boolean;
+  /** Server-set: the AI's own quote, too short to check, which the source sentence above replaced. */
+  expandedFrom?: string | null;
 }
 
 // P0-2 — origin and evidence fields shared by generated FRs and NFRs. All optional: records made

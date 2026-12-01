@@ -17,4 +17,10 @@ public class EvidenceQuotePayload
     public string? Reason { get; set; }    // not_found | altered | too_short | too_long | unknown_source_id | not_at_cited_id | source_unavailable | unknown_reference | clarification_unanswered | invalid_source_type
     public string? MatchMode { get; set; } // "strict" | "spacing_tolerant"
     public int MatchCount { get; set; }
+
+    // Server-owned. Set only when the model's own quote was too short to check (fewer than
+    // SourceEvidence.MinQuoteWords words) and the server replaced it with the sentence of the requirement's
+    // verified original text that contains it (RequirementEvidence.ExpandShortQuotes). Holds the model's
+    // quote, so the substitution stays visible; Quote then holds the source sentence that was checked.
+    public string? ExpandedFrom { get; set; }
 }

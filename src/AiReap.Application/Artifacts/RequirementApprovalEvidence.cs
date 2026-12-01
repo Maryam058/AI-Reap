@@ -91,10 +91,20 @@ public static class RequirementApprovalEvidence
         _ => code
     };
 
-    // Why an artifact approval is refused. Artifact approval has no override; the stage gates do.
+    // Why an artifact approval is refused, and what can resolve each blocker it actually has (an edit
+    // cannot change the evidence: quotes and their results are server-owned). Artifact approval has no
+    // override; the stage gates do.
     public static string ApprovalRefusal(string code, Assessment assessment) =>
         $"{code} cannot be approved: {string.Join("; ", assessment.Blockers.Select(b => $"{b} ({Describe(b)})"))}. " +
-        "Resolve this first (confirm the NFR target, or reclassify the requirement's origin by an edit), or reject it with a reason.";
+        $"{string.Join(" ", assessment.Blockers.Select(Remedy).Distinct())} Otherwise reject it with a reason.";
+
+    private static string Remedy(string code) => code switch
+    {
+        EvidenceUnverified => "If its words are in the source, an Administrator can re-check its evidence against the source.",
+        EvidenceMissing => "If it is not stated in the source, edit it to record its origin as derived or assumed.",
+        TargetNotSupported or TargetUnconfirmed => "Confirm the NFR target first.",
+        _ => "Resolve this first."
+    };
 
     private static JsonObject ParseObject(string json)
     {
