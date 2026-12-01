@@ -4366,8 +4366,37 @@ a.btn-ghost {
 }
 .gen-section-body[hidden],
 .gen-group-body[hidden],
+.gen-group[hidden],
+.artifact-card[hidden],
 .artifact-content[hidden] {
   display: none !important;
+}
+/* The "N draft" count in a section summary: a toggle that filters the section to its draft items. */
+.status-filter {
+  font: inherit;
+  color: var(--primary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  margin: 0 -0.4rem;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.status-filter:hover {
+  background: var(--primary-soft);
+}
+.status-filter:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.status-filter.is-active {
+  margin: 0;
+  font-weight: 700;
+  text-decoration: none;
+  background: var(--primary-soft);
+  border-color: var(--primary);
 }
 
 .gen-groups {
@@ -4463,6 +4492,77 @@ a.btn-ghost {
   font-size: 0.75rem;
   font-weight: 700;
   white-space: nowrap;
+}
+/* "Generate all test cases": per-requirement states and the run's status panel. */
+.gen-queued,
+.gen-failed {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--radius-full);
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.gen-queued {
+  background: var(--surface-sunken);
+  color: var(--muted);
+}
+.gen-failed {
+  background: var(--danger-soft);
+  color: var(--danger-strong);
+}
+.bulk-tc-status {
+  margin-top: 0.75rem;
+}
+.bulk-tc-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.bulk-tc-body p,
+.bulk-tc-body ul {
+  margin: 0;
+}
+.bulk-tc-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.bulk-tc-count {
+  padding: 0.1rem 0.55rem;
+  border-radius: var(--radius-full);
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--surface);
+}
+.bulk-tc-count.ok {
+  color: var(--success-strong);
+}
+.bulk-tc-count.fail {
+  color: var(--danger-strong);
+}
+.bulk-tc-count.wait {
+  color: var(--muted);
+}
+.bulk-tc-skipped {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.bulk-tc-failures {
+  padding-left: 1.1rem;
+  font-size: 0.8rem;
+}
+.bulk-tc-loading {
+  align-self: center;
+  font-size: 0.8rem;
+}
+/* A page's slot for a stage's top-level actions; takes no space until the workspace fills it. */
+.stage-actions-slot:empty {
+  display: none;
 }
 .btn.btn-done svg {
   color: var(--success-strong);
@@ -5939,4 +6039,26 @@ a.btn-ghost {
 }
 .suggestion-category .select-input {
   max-width: 18rem;
+}
+
+/* Approve/Reject outcome, shown inside the card beside the buttons used (the workspace banner can be out of view). */
+.review-feedback {
+  margin: 0.45rem 0 0;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-sm, 6px);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.field-error-text.review-feedback {
+  background: var(--danger-soft);
+  border-left: 3px solid var(--danger);
+}
+.review-feedback-success {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--success-strong);
+  background: var(--success-soft);
+  border-left: 3px solid var(--success);
+  font-weight: 500;
 }

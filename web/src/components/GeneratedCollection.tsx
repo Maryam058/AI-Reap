@@ -1,5 +1,7 @@
-import { useId, useState, type ReactNode } from 'react';
+import { Fragment, useId, useState, type ReactNode } from 'react';
+import type { ArtifactSummary } from '../api/types';
 import { BulkDisclosureContext, nextStamp, useDisclosure, type DisclosureRequest } from '../lib/disclosure';
+import { BUCKET_LABEL, BUCKET_ORDER, countBuckets } from '../lib/requirements';
 import { IconChevronDown } from './icons';
 
 /**
@@ -21,7 +23,7 @@ export function CollectionSection({
   id?: string;
   title: string;
   count: number;
-  summary?: string;
+  summary?: ReactNode;
   /** A plain-language line saying what these items are, for readers new to the terms. */
   description?: string;
   actions?: ReactNode;
@@ -85,6 +87,7 @@ export function CollectionGroup({
   actions,
   defaultOpen = false,
   reveal,
+  hidden = false,
   children,
 }: {
   code?: string;
@@ -100,6 +103,8 @@ export function CollectionGroup({
   actions?: ReactNode;
   defaultOpen?: boolean;
   reveal?: DisclosureRequest | null;
+  /** Filtered out (e.g. by the draft filter): hidden but kept mounted, so open state and input survive. */
+  hidden?: boolean;
   children?: ReactNode;
 }) {
   const { open, toggle } = useDisclosure(defaultOpen, reveal);
@@ -122,7 +127,7 @@ export function CollectionGroup({
   );
 
   return (
-    <div className={`gen-group ${isOpen ? 'is-open' : ''} ${empty ? 'is-empty' : ''}`}>
+    <div className={`gen-group ${isOpen ? 'is-open' : ''} ${empty ? 'is-empty' : ''}`} hidden={hidden}>
       <div className="gen-group-head">
         {empty ? (
           <div className="gen-group-toggle is-static">{heading}</div>
@@ -140,6 +145,62 @@ export function CollectionGroup({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A section's review-status counts, e.g. "2 draft · 27 approved", after an optional lead-in. The draft count
+ * is a toggle: it filters the section to its draft items (and opens them). Empty buckets are omitted, so
+ * with no draft items there is nothing to click. Counts always cover every item, filtered or not.
+ */
+export function StatusCounts({
+  items,
+  lead,
+  draftOnly,
+  onToggleDraft,
+}: {
+  items: ArtifactSummary[];
+  /** Text shown before the counts, e.g. "17 of 107 requirements covered". */
+  lead?: string;
+  draftOnly: boolean;
+  onToggleDraft: () => void;
+}) {
+  const counts = countBuckets(items);
+  const parts: ReactNode[] = lead ? [lead] : [];
+  for (const b of BUCKET_ORDER) {
+    const n = counts[b];
+    if (n === 0) continue;
+    const text = `${n} ${BUCKET_LABEL[b].toLowerCase()}`;
+    parts.push(
+      b === 'draft' ? (
+        <button
+          key={b}
+          type="button"
+          className={`status-filter${draftOnly ? ' is-active' : ''}`}
+          aria-pressed={draftOnly}
+          title={
+            draftOnly
+              ? 'Showing draft items only. Click to show all items again.'
+              : `Show only the ${n} draft ${n === 1 ? 'item' : 'items'} (AI generated or draft, not yet reviewed), opened in full.`
+          }
+          onClick={onToggleDraft}
+        >
+          {text}
+        </button>
+      ) : (
+        text
+      ),
+    );
+  }
+  return (
+    <>
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && ' · '}
+          {p}
+        </Fragment>
+      ))}
+    </>
   );
 }
 

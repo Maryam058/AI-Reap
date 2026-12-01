@@ -10,6 +10,7 @@ import { artifactsApi } from '../api/artifacts';
 import { useAuth } from '../auth/AuthContext';
 import { apiErrorText } from '../lib/errors';
 import { useDisclosure, type DisclosureRequest } from '../lib/disclosure';
+import type { DecisionOutcome } from '../lib/decisionFeedback';
 import { testCaseReviewNote } from '../lib/testCaseReview';
 import { canGenerateDownstream } from '../lib/downstreamGeneration';
 import { evidenceSummary, originLabel, quoteLabel, targetLabel, unsupportedNumbersLabel, type EvidenceLabel } from '../lib/evidence';
@@ -43,8 +44,9 @@ interface Props {
   token: string | null;
   // §24 — review decisions; the comment is recorded with the decision (required, as the reason, to
   // reject) and made on `version`, the version shown (S1). Resolve to whether the decision was recorded.
-  onApprove: (id: string, comment: string | undefined, version: number) => Promise<boolean>;
-  onReject: (id: string, comment: string | undefined, version: number) => Promise<boolean>;
+  /** Resolves to the outcome, shown on this card: the reviewer sees it beside the buttons they used. */
+  onApprove: (id: string, comment: string | undefined, version: number) => Promise<DecisionOutcome>;
+  onReject: (id: string, comment: string | undefined, version: number) => Promise<DecisionOutcome>;
   // §24 — the other human workflow moves (submit for review, return to draft, reopen review).
   onChangeStatus?: (id: string, status: number) => Promise<void>;
   onSaved: () => void;
@@ -57,6 +59,8 @@ interface Props {
   reveal?: DisclosureRequest | null;
   /** Scroll to and briefly highlight this card. */
   focused?: boolean;
+  /** Filtered out of its list (e.g. by the draft filter): hidden but kept mounted, so typed input survives. */
+  hidden?: boolean;
 }
 
 // Artifact status (0 AI Generated … 6 Verified) → status-pill tone.
@@ -102,11 +106,14 @@ export function ArtifactCard({
   collapsible = false,
   reveal = null,
   focused = false,
+  hidden = false,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [reviewComment, setReviewComment] = useState('');
   const [reviewError, setReviewError] = useState<string | null>(null);
+  // The last decision recorded from this card ("Approved v2."), cleared by the next review action.
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
   const [reviewsRecorded, setReviewsRecorded] = useState(0);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const { userId, hasRole } = useAuth();
@@ -186,13 +193,20 @@ export function ArtifactCard({
       return;
     }
     setReviewError(null);
+    setReviewNotice(null);
     setBusy(true);
     try {
-      const recorded = await (approve ? onApprove : onReject)(artifact.id, trimmedComment || undefined, artifact.currentVersion);
-      if (recorded) {
+      // A failure leaves the status (and the typed comment) as they were, so Approve/Reject stay available to retry.
+      const outcome = await (approve ? onApprove : onReject)(artifact.id, trimmedComment || undefined, artifact.currentVersion);
+      if (outcome.ok) {
         setReviewComment('');
         setReviewsRecorded((n) => n + 1);
+        setReviewNotice(outcome.message);
+      } else {
+        setReviewError(outcome.message);
       }
+    } catch {
+      setReviewError(`The ${approve ? 'approval' : 'rejection'} was not recorded. Try again.`);
     } finally {
       setBusy(false);
     }
@@ -200,6 +214,7 @@ export function ArtifactCard({
 
   const addComment = async () => {
     setReviewError(null);
+    setReviewNotice(null);
     setBusy(true);
     try {
       await artifactsApi.addCommentReview(artifact.id, trimmedComment, token);
@@ -231,6 +246,7 @@ export function ArtifactCard({
       ref={cardRef}
       id={`artifact-${artifact.id}`}
       className={`artifact-card tone-${STATUS_TONE[artifact.status] ?? 'neutral'}${collapsible ? ' is-collapsible' : ''}${expanded ? '' : ' is-collapsed'}${focused ? ' is-focused' : ''}`}
+      hidden={hidden}
     >
       <div className="artifact-header">
         {collapsible ? (
@@ -374,6 +390,7 @@ export function ArtifactCard({
                 onChange={(e) => {
                   setReviewComment(e.target.value);
                   setReviewError(null);
+                  setReviewNotice(null);
                 }}
                 disabled={busy}
                 aria-label={`Review comment for ${artifact.code}`}
@@ -394,7 +411,17 @@ export function ArtifactCard({
                 </>
               )}
             </div>
-            {reviewError && <p className="field-error-text">{reviewError}</p>}
+            {reviewError && (
+              <p className="field-error-text review-feedback" role="alert">
+                {reviewError}
+              </p>
+            )}
+            {reviewNotice && (
+              <p className="review-feedback review-feedback-success" role="status">
+                <IconCheck width={14} height={14} aria-hidden="true" />
+                {reviewNotice}
+              </p>
+            )}
           </div>
         )}
         {(artifact.artifactType === ARTIFACT_TYPE_VALUES.ImplementationTask || artifact.artifactType === ARTIFACT_TYPE_VALUES.TestCase) && (
@@ -584,6 +611,12 @@ function RequirementEvidenceDetails({ data, target }: { data: RequirementEvidenc
               <li key={i}>
                 <EvidencePill label={quoteLabel(q)} />{' '}
                 {q.quoteWithheld ? <em>Quote text withheld for your role</em> : <q>{q.quote}</q>}
+                {q.expandedFrom && (
+                  <span className="hint evidence-expanded">
+                    {' '}
+                    (the AI cited only <q>{q.expandedFrom}</q>, too short to check; the source sentence containing it was checked instead)
+                  </span>
+                )}
               </li>
             ))}
           </ul>

@@ -19,8 +19,8 @@ test('approve and reject requests carry the version decided on', () => {
 test('the artifact card decides on the version it shows, for approve and reject alike', () => {
   const card = source('../src/components/ArtifactCard.tsx');
   assert.match(card, /\(approve \? onApprove : onReject\)\(artifact\.id, trimmedComment \|\| undefined, artifact\.currentVersion\)/);
-  assert.match(card, /onApprove: \(id: string, comment: string \| undefined, version: number\) => Promise<boolean>;/);
-  assert.match(card, /onReject: \(id: string, comment: string \| undefined, version: number\) => Promise<boolean>;/);
+  assert.match(card, /onApprove: \(id: string, comment: string \| undefined, version: number\) => Promise<DecisionOutcome>;/);
+  assert.match(card, /onReject: \(id: string, comment: string \| undefined, version: number\) => Promise<DecisionOutcome>;/);
 });
 
 test('the workspace sends that version with both decisions', () => {

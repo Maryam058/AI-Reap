@@ -34,9 +34,9 @@ function Stat({ label, value, hint }: { label: string; value: number | string; h
 }
 
 /** Workspace slice for one phase, wired to the shell so dashboards refresh when content changes. */
-function Workspace({ view }: { view: WorkspaceView }) {
+function Workspace({ view, actionsSlot }: { view: WorkspaceView; actionsSlot?: HTMLElement | null }) {
   const { project, bumpContent } = useProject();
-  return <RequirementWorkspace projectId={project.id} view={view} onChange={bumpContent} />;
+  return <RequirementWorkspace projectId={project.id} view={view} onChange={bumpContent} actionsSlot={actionsSlot} />;
 }
 
 /* ------------------------------------------------------------------ 1. Gathering */
@@ -291,8 +291,11 @@ export function TestingPage() {
   const testCases = useMemo(() => artifacts?.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.TestCase) ?? null, [artifacts]);
   const testCount = testCases ? testCases.length : null;
   const covered = matrix && matrix.length > 0 ? matrix.filter((r) => r.testCases.length > 0).length : null;
+  // "Generate all test cases" (rendered by the workspace) sits here, at the top of the stage, above the QA summary.
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
   return (
     <PhasePage phaseKey="testing">
+      <div ref={setActionsSlot} className="stage-actions-slot" />
       {testCases && <TestQaSummary projectId={project.id} testCases={testCases} />}
       {(testCount !== null || covered !== null) && (
         <div className="stat-grid phase-stats">
@@ -300,7 +303,7 @@ export function TestingPage() {
           {covered !== null && matrix && <Stat label="Requirements with tests" value={`${covered} / ${matrix.length}`} hint="Functional requirements with at least one linked test case" />}
         </div>
       )}
-      <Workspace view="testing" />
+      <Workspace view="testing" actionsSlot={actionsSlot} />
     </PhasePage>
   );
 }

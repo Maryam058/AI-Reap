@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { glossary } from '../lib/glossary';
 import { Link, useSearchParams } from 'react-router-dom';
 import { phasePath } from '../lib/workAreas';
@@ -28,10 +29,23 @@ import { nfrTestRows, orphansAmong } from '../lib/traceabilityGaps';
 import { artifactTypeName } from '../lib/lifecycleReview';
 import { coverageNotice } from '../lib/sourceIdCoverage';
 import { canGenerateDownstream } from '../lib/downstreamGeneration';
+import {
+  completionText,
+  countStates,
+  planBulkTestGeneration,
+  progressText,
+  runBulkTestGeneration,
+  skippedText,
+  startProgress,
+  type BulkProgress,
+  type BulkTestPlan,
+} from '../lib/bulkTestGeneration';
 import { analysisCompletenessNotice, generationCompletenessNotice, type CompletenessNotice } from '../lib/completeness';
-import { nextStamp, type DisclosureRequest } from '../lib/disclosure';
+import { latestRequest, nextStamp, type DisclosureRequest } from '../lib/disclosure';
+import { isDraftBucket } from '../lib/requirements';
 import { apiResourceOf, byField, groupByRequirement, groupByValue, plural, statusSummary, type ArtifactGroup } from '../lib/grouping';
 import { decisionRequest } from '../lib/artifactDecision';
+import { decisionErrorText, decisionSuccessText, isStaleVersion, type DecisionKind, type DecisionOutcome } from '../lib/decisionFeedback';
 import { ClarificationQuestionCard } from './ClarificationQuestionCard';
 import { HeldForReviewSection } from './HeldForReviewSection';
 import { heldForReviewItems } from '../lib/heldForReview';
@@ -52,10 +66,10 @@ import {
   splitSuggestions,
   type AdditionalPanel,
 } from '../lib/suggestions';
-import { CollectionGroup, CollectionGroups, CollectionSection, GeneratedOverview, type OverviewItem } from './GeneratedCollection';
+import { CollectionGroup, CollectionGroups, CollectionSection, GeneratedOverview, StatusCounts, type OverviewItem } from './GeneratedCollection';
 import { EmptyState } from './ui/EmptyState';
 import { AiRunPanel } from './AiRunPanel';
-import { IconAlert, IconCheck, IconCheckCircle, IconChevronDown, IconDocument, IconInbox, IconLock, IconSparkles, IconUpload } from './icons';
+import { IconAlert, IconCheck, IconCheckCircle, IconChevronDown, IconDocument, IconInbox, IconLock, IconSparkles, IconUpload, IconX } from './icons';
 
 /** Which SDLC phase's slice of the requirement pipeline to render. Each phase page mounts its own view. */
 export type WorkspaceView = 'gathering' | 'analysis' | 'validation' | 'design' | 'development' | 'testing';
@@ -64,10 +78,16 @@ export function RequirementWorkspace({
   projectId,
   view,
   onChange,
+  actionsSlot,
 }: {
   projectId: string;
   view: WorkspaceView;
   onChange?: () => void;
+  /**
+   * Where the page wants this stage's top-level actions (Testing: "Generate all test cases" and its
+   * progress) — an element at the top of the page, above page-level summaries. Omitted: rendered in place.
+   */
+  actionsSlot?: HTMLElement | null;
 }) {
   const { token, hasRole } = useAuth();
   const canWrite = hasRole('Administrator') || hasRole('BusinessAnalyst');
@@ -103,6 +123,11 @@ export function RequirementWorkspace({
   const [gaps, setGaps] = useState<TraceabilityGaps | null>(null);
   // Requirements whose test-case generation succeeded in this session (used when links are unavailable).
   const [testsGeneratedFor, setTestsGeneratedFor] = useState<ReadonlySet<string>>(new Set());
+  // "Generate all test cases": the last bulk run on this page (plan + per-requirement progress), and a
+  // guard so a second click while one runs never starts another.
+  const [bulkTests, setBulkTests] = useState<{ plan: BulkTestPlan; progress: BulkProgress } | null>(null);
+  const bulkTestsActive = useRef(false);
+  const [bulkTestsStarting, setBulkTestsStarting] = useState(false);
   // Open-and-show requests: a section (overview jump) or a requirement group (after generating its tests).
   const [revealSection, setRevealSection] = useState<{ id: string; request: DisclosureRequest } | null>(null);
   const [revealGroup, setRevealGroup] = useState<{ key: string; request: DisclosureRequest } | null>(null);
@@ -130,6 +155,9 @@ export function RequirementWorkspace({
   const [coverage, setCoverage] = useState<{ sourceId: string | null; value: SourceIdCoverage | null }>({ sourceId: null, value: null });
 
   const selectedSource = sources.find((s) => s.id === selectedId) ?? null;
+  // The source shown now, so a long bulk run refreshes the current tab rather than the one it started on.
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
 
   const loadSources = async () => {
     try {
@@ -389,6 +417,62 @@ export function RequirementWorkspace({
     if (succeeded) {
       setTestsGeneratedFor((prev) => new Set(prev).add(functionalRequirementId));
       setRevealGroup({ key: functionalRequirementId, request: { stamp: nextStamp(), open: true } });
+      // A retried requirement from a bulk run now counts as generated in that run's summary.
+      setBulkTests((prev) =>
+        prev && {
+          ...prev,
+          progress: {
+            ...prev.progress,
+            items: prev.progress.items.map((i) => (i.id === functionalRequirementId ? { ...i, state: 'succeeded' as const, error: undefined } : i)),
+          },
+        },
+      );
+    }
+  };
+
+  // Generates test cases for every requirement in the project that has none yet, one at a time, through the
+  // same endpoint as each row's button. Coverage is re-read first so requirements with tests are never
+  // given a second set; a failure is recorded and the run continues with the next requirement.
+  const onGenerateAllTestCases = async () => {
+    if (bulkTestsActive.current) return;
+    bulkTestsActive.current = true;
+    setBulkTestsStarting(true);
+    setError(null);
+    try {
+      let plan: BulkTestPlan;
+      try {
+        const [all, m, g] = await Promise.all([
+          artifactsApi.listForProject(projectId, token),
+          traceabilityApi.getMatrix(projectId, token).catch(() => null),
+          traceabilityApi.getGaps(projectId, token).catch(() => null),
+        ]);
+        plan = planBulkTestGeneration(all, m, g);
+      } catch (err) {
+        setError(apiErrorText(err, 'Could not read the project requirements. Please try again.'));
+        return;
+      } finally {
+        setBulkTestsStarting(false);
+      }
+      const start = startProgress(plan.eligible);
+      setBulkTests({ plan, progress: start });
+      if (plan.eligible.length === 0) return;
+      await runBulkTestGeneration(
+        start,
+        async (id) => {
+          await artifactsApi.generateTestCases(id, token);
+        },
+        (progress) => setBulkTests({ plan, progress }),
+        (err) => apiErrorText(err, 'Generation failed.'),
+        async (id, succeeded) => {
+          if (!succeeded) return;
+          setTestsGeneratedFor((prev) => new Set(prev).add(id));
+          const current = selectedIdRef.current;
+          if (current) await loadDerived(current);
+        },
+      );
+      onChange?.();
+    } finally {
+      bulkTestsActive.current = false;
     }
   };
 
@@ -421,16 +505,33 @@ export function RequirementWorkspace({
     });
 
   // §24 — a review decision, with the reviewer's comment (the reason, for a rejection) recorded on it.
-  // Resolves to whether the decision was recorded, so the card keeps the comment when it was not.
-  // S1 — made on the version the card showed; a 409 (changed since) is reported like any other refusal.
-  const decideArtifact = async (id: string, status: number, comment: string | undefined, version: number) => {
-    let recorded = false;
-    await runAction(`${status === 3 ? 'approve' : 'reject'}-${id}`, async () => {
-      await artifactsApi.updateStatus(id, decisionRequest(status, comment, version), token);
-      recorded = true;
-      if (selectedId) await loadDerived(selectedId);
-    });
-    return recorded;
+  // Resolves to the outcome, which the card shows beside its own Approve/Reject buttons (the workspace
+  // banner is out of view when the card is far down the page). On success the card's status changes
+  // straight from the API response, then the lists refresh for the knock-on effects (traceability, gaps).
+  // On failure nothing changes, so the reviewer can retry; the comment is kept.
+  // S1 — made on the version the card showed; a 409 (changed since) reloads the list so the card shows
+  // the latest version to decide on.
+  const decideArtifact = async (id: string, status: number, comment: string | undefined, version: number): Promise<DecisionOutcome> => {
+    const kind: DecisionKind = status === 3 ? 'approve' : 'reject';
+    setBusy(`${kind}-${id}`);
+    try {
+      const updated = await artifactsApi.updateStatus(id, decisionRequest(status, comment, version), token);
+      setArtifacts((list) =>
+        list.map((a) =>
+          a.id === id && typeof updated?.status === 'number'
+            ? { ...a, status: updated.status, currentVersion: updated.currentVersion, approvedVersion: updated.approvedVersion, updatedAt: updated.updatedAt }
+            : a,
+        ),
+      );
+      onChange?.();
+      if (selectedId) void loadDerived(selectedId);
+      return { ok: true, message: decisionSuccessText(kind, updated?.currentVersion ?? version) };
+    } catch (err) {
+      if (isStaleVersion(err) && selectedId) void loadDerived(selectedId);
+      return { ok: false, message: decisionErrorText(err, kind) };
+    } finally {
+      setBusy(null);
+    }
   };
 
   const onApprove = (id: string, comment: string | undefined, version: number) => decideArtifact(id, 3, comment, version); // 3 = Approved
@@ -611,17 +712,34 @@ export function RequirementWorkspace({
     );
   };
 
+  const bulkTestsRunning = bulkTestsStarting || bulkTests?.progress.running === true;
   // Test-case generation for one requirement: Generate → Generating… → ✓ Generated (+ Generate more, which adds another set).
   const testGenerateActions = (frId: string, generated: boolean) => {
     const fr = testRequirements.find((a) => a.id === frId);
     if (fr && !canGenerateDownstream(fr.status)) return null;
     const key = `generate-tc-${frId}`;
-    if (busy === key) {
+    const bulkItem = bulkTests?.progress.items.find((i) => i.id === frId);
+    if (busy === key || bulkItem?.state === 'running') {
       return (
         <button type="button" className="btn btn-secondary btn-sm" disabled aria-busy="true">
           <span className="btn-spinner" aria-hidden="true" />
           Generating…
         </button>
+      );
+    }
+    if (bulkItem?.state === 'pending' && bulkTestsRunning) {
+      return <span className="gen-queued">Queued</span>;
+    }
+    if (bulkItem?.state === 'failed' && !generated) {
+      return (
+        <>
+          <span className="gen-failed" title={bulkItem.error}>
+            <IconX width={13} height={13} /> Generation failed
+          </span>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={bulkTestsRunning || busy !== null} onClick={() => onGenerateTestCases(frId)}>
+            Retry
+          </button>
+        </>
       );
     }
     if (generated) {
@@ -633,6 +751,7 @@ export function RequirementWorkspace({
           <button
             type="button"
             className="btn btn-ghost btn-sm"
+            disabled={bulkTestsRunning}
             onClick={() => onGenerateTestCases(frId)}
             title="Generates an additional set of AI test cases for this requirement. Existing test cases are kept."
           >
@@ -642,15 +761,43 @@ export function RequirementWorkspace({
       );
     }
     return (
-      <button type="button" className="btn btn-secondary btn-sm" onClick={() => onGenerateTestCases(frId)}>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={bulkTestsRunning} onClick={() => onGenerateTestCases(frId)}>
         <IconSparkles width={14} height={14} />
         Generate test cases
       </button>
     );
   };
 
+  // Testing's top-level action. Shown at the top of the page (actionsSlot) when the page provides one.
+  const testsLoading = selectedId !== null && loadedFor !== selectedId;
+  const testActions = canManageTests && view === 'testing' && (
+    <div className="req-pipeline" id="sec-generate-all-tests">
+      <PipelineStep n={1} title="Generate test cases">
+        <button
+          type="button"
+          className={`btn ${!testsLoading && testRequirements.length > coveredRequirements ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+          disabled={bulkTestsRunning || testsLoading || needsFr || (busy?.startsWith('generate-tc-') ?? false)}
+          aria-busy={bulkTestsRunning || undefined}
+          onClick={onGenerateAllTestCases}
+          title={
+            testsLoading
+              ? 'Loading the requirements…'
+              : needsFrHint ??
+                'Generates test cases for every requirement in this project that has none yet, one at a time, with the same generator as each requirement’s button. Requirements that already have test cases are skipped.'
+          }
+        >
+          {bulkTestsRunning ? <span className="btn-spinner" aria-hidden="true" /> : <IconSparkles width={14} height={14} />}
+          {bulkTestsRunning ? 'Generating…' : 'Generate all test cases'}
+        </button>
+        {testsLoading && !bulkTestsRunning && <span className="muted bulk-tc-loading">Loading requirements…</span>}
+      </PipelineStep>
+      {bulkTests && <BulkTestStatus plan={bulkTests.plan} progress={bulkTests.progress} />}
+    </div>
+  );
+
   return (
     <div className="req">
+      {actionsSlot && testActions && createPortal(testActions, actionsSlot)}
       {error && (
         <div className="alert alert-danger req-alert" role="alert">
           <IconAlert width={16} height={16} />
@@ -869,6 +1016,8 @@ export function RequirementWorkspace({
               </PipelineStep>
             </div>
           )}
+
+          {actionsSlot === undefined && testActions}
 
           {!isGathering && unlinked.length > 0 && (
             <div className="alert alert-warning req-alert" role="status">
@@ -1499,6 +1648,52 @@ function CompletenessAlert({ notice, id }: { notice: CompletenessNotice; id: str
   );
 }
 
+/** Progress and outcome of a "Generate all test cases" run: counts, a progress bar while running, failures. */
+function BulkTestStatus({ plan, progress }: { plan: BulkTestPlan; progress: BulkProgress }) {
+  const c = countStates(progress);
+  const total = progress.items.length;
+  const skipped = skippedText(plan);
+  const failed = progress.items.filter((i) => i.state === 'failed');
+  const done = c.succeeded + c.failed;
+  const tone = progress.running || total === 0 ? 'info' : c.failed > 0 ? 'warning' : 'success';
+  return (
+    <div className={`alert alert-${tone} req-alert bulk-tc-status`} role="status" aria-live="polite">
+      {progress.running ? (
+        <span className="btn-spinner" aria-hidden="true" />
+      ) : tone === 'warning' ? (
+        <IconAlert width={16} height={16} />
+      ) : (
+        <IconCheckCircle width={16} height={16} />
+      )}
+      <div className="bulk-tc-body">
+        <strong>{progress.running ? progressText(progress) : total === 0 ? 'No requirements need test cases.' : completionText(progress)}</strong>
+        {progress.running && (
+          <div className="progress-track" role="progressbar" aria-label="Test case generation progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+            <div className="progress-fill" style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
+          </div>
+        )}
+        {total > 0 && (
+          <p className="bulk-tc-counts">
+            <span className="bulk-tc-count ok">{c.succeeded} generated</span>
+            <span className="bulk-tc-count fail">{c.failed} failed</span>
+            <span className="bulk-tc-count wait">{c.pending + c.running} pending</span>
+          </p>
+        )}
+        {skipped && <p className="bulk-tc-skipped">{skipped}.</p>}
+        {failed.length > 0 && (
+          <ul className="bulk-tc-failures">
+            {failed.map((f) => (
+              <li key={f.id}>
+                <span className="code">{f.code}</span> {f.error}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function PipelineStep({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (
     <div className="req-step">
@@ -1719,8 +1914,8 @@ function ArtifactSection({
   canReview: boolean;
   canEdit: boolean;
   token: string | null;
-  onApprove: (id: string, comment: string | undefined, version: number) => Promise<boolean>;
-  onReject: (id: string, comment: string | undefined, version: number) => Promise<boolean>;
+  onApprove: (id: string, comment: string | undefined, version: number) => Promise<DecisionOutcome>;
+  onReject: (id: string, comment: string | undefined, version: number) => Promise<DecisionOutcome>;
   onChangeStatus: (id: string, status: number) => Promise<unknown>;
   onSaved: () => void;
   onGenerateAcceptanceCriteria?: (id: string) => Promise<unknown>;
@@ -1735,10 +1930,19 @@ function ArtifactSection({
   };
   const generateCriteria = onGenerateAcceptanceCriteria && (async (storyId: string) => void (await onGenerateAcceptanceCriteria(storyId)));
   const generateTests = onGenerateTestCases && (async (frId: string) => void (await onGenerateTestCases(frId)));
+  // Draft filter, toggled from the "N draft" count. While on, only draft-bucket items are shown (the rest stay
+  // mounted, hidden) and the request opens the section, their groups and their cards; later clicks or
+  // Expand/Collapse all still win. Off restores the normal list and each card's own open state.
+  const [draftFilter, setDraftFilter] = useState<DisclosureRequest | null>(null);
+  const draftCount = items.filter(isDraftBucket).length;
+  const draftOnly = draftCount > 0 ? draftFilter : null;
+  const toggleDraft = () => setDraftFilter(draftOnly ? null : { stamp: nextStamp(), open: true });
+  const filteredOut = (a: ArtifactSummary) => draftOnly !== null && !isDraftBucket(a);
   const list = (members: ArtifactSummary[]) => (
     <ul className="artifact-list">
       {members.map((a) => (
         <ArtifactCard
+          hidden={filteredOut(a)}
           key={a.id}
           artifact={a}
           canReview={canReview}
@@ -1751,7 +1955,7 @@ function ArtifactSection({
           onGenerateAcceptanceCriteria={generateCriteria}
           onGenerateTestCases={generateTests}
           collapsible={collapsible}
-          reveal={focus?.id === a.id ? focus.request : null}
+          reveal={latestRequest(focus?.id === a.id ? focus.request : null, filteredOut(a) ? null : draftOnly)}
           focused={focus?.id === a.id}
         />
       ))}
@@ -1765,30 +1969,41 @@ function ArtifactSection({
       id={id}
       title={title}
       count={items.length}
-      summary={summary ?? statusSummary(items)}
+      summary={<StatusCounts items={items} lead={summary} draftOnly={draftOnly !== null} onToggleDraft={toggleDraft} />}
       description={description ?? (id ? SECTION_GLOSSARY[id] && glossary(SECTION_GLOSSARY[id])?.definition : undefined)}
       bulkControls={collapsible || (groups?.length ?? 0) > 1}
-      reveal={reveal}
+      reveal={latestRequest(reveal, draftOnly)}
     >
       {groups ? (
         <CollectionGroups>
-          {groups.map((g, i) => (
-            <CollectionGroup
-              key={g.key}
-              code={g.code}
-              eyebrow={g.requirementId ? undefined : groupEyebrow}
-              label={g.label}
-              count={g.items.length}
-              countLabel={plural(g.items.length, noun[0], noun[1])}
-              emptyLabel={emptyGroupLabel}
-              summary={statusSummary(g.items)}
-              actions={groupActions?.(g)}
-              defaultOpen={items.length <= 6 || i === firstFilled}
-              reveal={focus && g.items.some((a) => a.id === focus.id) ? focus.request : groupReveal?.(g)}
-            >
-              {list(g.items)}
-            </CollectionGroup>
-          ))}
+          {groups.map((g, i) => {
+            const drafts = draftOnly ? g.items.filter(isDraftBucket).length : 0;
+            return (
+              <CollectionGroup
+                key={g.key}
+                code={g.code}
+                eyebrow={g.requirementId ? undefined : groupEyebrow}
+                label={g.label}
+                count={g.items.length}
+                countLabel={
+                  draftOnly
+                    ? `${drafts} draft of ${plural(g.items.length, noun[0], noun[1])}`
+                    : plural(g.items.length, noun[0], noun[1])
+                }
+                emptyLabel={emptyGroupLabel}
+                summary={statusSummary(g.items)}
+                actions={groupActions?.(g)}
+                defaultOpen={items.length <= 6 || i === firstFilled}
+                reveal={latestRequest(
+                  focus && g.items.some((a) => a.id === focus.id) ? focus.request : groupReveal?.(g),
+                  drafts > 0 ? draftOnly : null,
+                )}
+                hidden={draftOnly !== null && drafts === 0}
+              >
+                {list(g.items)}
+              </CollectionGroup>
+            );
+          })}
         </CollectionGroups>
       ) : (
         list(items)

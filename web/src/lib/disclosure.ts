@@ -17,13 +17,15 @@ export const nextStamp = () => ++lastStamp;
 /** "Expand all" / "Collapse all" issued by the enclosing collection section. */
 export const BulkDisclosureContext = createContext<DisclosureRequest | null>(null);
 
+/** The most recent of several open/close requests (highest stamp), or null when there are none. */
+export function latestRequest(...requests: (DisclosureRequest | null | undefined)[]): DisclosureRequest | null {
+  return requests.reduce<DisclosureRequest | null>((best, r) => (r && (!best || r.stamp > best.stamp) ? r : best), null);
+}
+
 export function useDisclosure(defaultOpen: boolean, reveal?: DisclosureRequest | null) {
   const bulk = useContext(BulkDisclosureContext);
   const [local, setLocal] = useState<DisclosureRequest | null>(null);
-  const latest = [local, bulk, reveal ?? null].reduce<DisclosureRequest | null>(
-    (best, r) => (r && (!best || r.stamp > best.stamp) ? r : best),
-    null,
-  );
+  const latest = latestRequest(local, bulk, reveal);
   const open = latest ? latest.open : defaultOpen;
   const toggle = () => setLocal({ stamp: nextStamp(), open: !open });
   return { open, toggle };
