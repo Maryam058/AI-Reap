@@ -71,6 +71,10 @@ public static class FunctionalRequirementContext
         {
             var p = Read(fr);
             sb.Append($"- {fr.Code}: {fr.Title}\n");
+            // v3 — the requirement as the source states it, and the source IDs it came from.
+            if (!string.IsNullOrWhiteSpace(p.Description)) sb.Append($"  Description: {p.Description.Trim()}\n");
+            var sourceIds = p.SourceIds.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()).ToList();
+            if (sourceIds.Count > 0) sb.Append($"  Source IDs: {string.Join(", ", sourceIds)}\n");
             sb.Append($"  Actor: {OrLabel(p.Actor, NotSpecified)}\n");
             sb.Append($"  Preconditions: {OrLabel(p.Preconditions, NotSpecified)}\n");
             sb.Append($"  Inputs: {Inputs(p)}\n");
@@ -79,6 +83,38 @@ public static class FunctionalRequirementContext
             sb.Append($"  Requirement origin: {Origin(p)}\n");
             sb.Append($"  Evidence status: {EvidenceStatus(p)}\n");
             sb.Append($"  Numbers not found in verified quotes: {UnsupportedNumbers(p)}\n");
+        }
+
+        return sb.ToString();
+    }
+
+    // v3 — the heading of the block listing criteria the requirement source already states for the linked FRs.
+    public const string StatedHeading =
+        "Acceptance criteria the requirement source already states for these requirements (already saved - do not repeat or reword them):";
+
+    public static RequirementAcceptanceCriterionPayload ReadStated(Artifact criterion) =>
+        JsonSerializer.Deserialize<RequirementAcceptanceCriterionPayload>(criterion.DataJson, ReadOptions) ?? new RequirementAcceptanceCriterionPayload();
+
+    // The stated criteria (requirement-level, ArtifactType.RequirementAcceptanceCriterion) that cover a linked FR,
+    // in the order given; empty when there are none, so a prompt without them is unchanged. Each line carries the
+    // criterion's description (its source words) and the IDs it covers - never evidence quote text.
+    public static string StatedCriteriaBlock(IEnumerable<Artifact> statedCriteria)
+    {
+        var list = statedCriteria.DistinctBy(a => a.Id).ToList();
+        if (list.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var sb = new StringBuilder($"\n\n{StatedHeading}\n");
+        foreach (var criterion in list)
+        {
+            var p = ReadStated(criterion);
+            var text = string.IsNullOrWhiteSpace(p.Description) ? criterion.Title : p.Description.Trim();
+            var covers = p.CoversSourceIds.Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
+            sb.Append($"- {criterion.Code}: {text}");
+            if (covers.Count > 0) sb.Append($" (covers {string.Join(", ", covers)})");
+            sb.Append('\n');
         }
 
         return sb.ToString();

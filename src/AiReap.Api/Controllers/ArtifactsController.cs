@@ -203,12 +203,13 @@ public class ArtifactsController : ControllerBase
         return await _artifacts.RemoveDependencyAsync(id, targetId, cancellationToken) ? NoContent() : NotFound();
     }
 
-    // §13 — only valid when id is a UserStory artifact.
+    // §13 — only valid when id is a UserStory artifact. ?onlyIfMissing=true (the Analysis "Generate missing
+    // acceptance criteria" run) leaves a story that already has criteria alone and returns an empty list.
     [HttpPost("api/artifacts/{id:guid}/generate-acceptance-criteria")]
     [Authorize(Roles = WriterRoles)]
-    public async Task<ActionResult> GenerateAcceptanceCriteria(Guid id, CancellationToken cancellationToken)
+    public async Task<ActionResult> GenerateAcceptanceCriteria(Guid id, CancellationToken cancellationToken, [FromQuery] bool onlyIfMissing = false)
     {
-        var created = await _userStoryService.GenerateAcceptanceCriteriaAsync(id, cancellationToken);
+        var created = await _userStoryService.GenerateAcceptanceCriteriaAsync(id, onlyIfMissing, cancellationToken);
         GenerationCountHeaders.Write(Response, created);
         return created is null ? NotFound("Artifact not found or is not a UserStory.") : Ok(created);
     }

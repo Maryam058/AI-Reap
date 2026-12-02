@@ -11,6 +11,8 @@ import { planButtonHint } from '../lib/aiPlan';
 import { requirementSourcesApi } from '../api/requirementSources';
 import { artifactsApi } from '../api/artifacts';
 import { traceabilityApi } from '../api/traceability';
+import { useRegenerateConfirm } from '../hooks/useRegenerateConfirm';
+import { countLinked, existingCountText } from '../lib/regenerateConfirm';
 import {
   ARTIFACT_TYPE_VALUES,
   type AiPlanResult,
@@ -40,6 +42,8 @@ import {
   type BulkProgress,
   type BulkTestPlan,
 } from '../lib/bulkTestGeneration';
+import { planBulkCriteria, type BulkCriteriaPlan } from '../lib/bulkAcceptanceCriteria';
+import { BulkCriteriaPanel } from './BulkCriteriaPanel';
 import { analysisCompletenessNotice, generationCompletenessNotice, type CompletenessNotice } from '../lib/completeness';
 import { latestRequest, nextStamp, type DisclosureRequest } from '../lib/disclosure';
 import { isDraftBucket } from '../lib/requirements';
@@ -117,6 +121,8 @@ export function RequirementWorkspace({
   const [artifacts, setArtifacts] = useState<ArtifactSummary[]>([]);
   const [qualityFindings, setQualityFindings] = useState<QualityFinding[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // One shared "generate again?" confirmation for every generation step below; shown only over saved artifacts.
+  const { confirmRegenerate, regenerateDialog } = useRegenerateConfirm();
   // Read-only traceability links, used only to group generated items by their requirement.
   const [matrix, setMatrix] = useState<TraceabilityRow[] | null>(null);
   // NFR test coverage and work linked to no requirement (traceability-gaps); null when unavailable.
@@ -128,6 +134,11 @@ export function RequirementWorkspace({
   const [bulkTests, setBulkTests] = useState<{ plan: BulkTestPlan; progress: BulkProgress } | null>(null);
   const bulkTestsActive = useRef(false);
   const [bulkTestsStarting, setBulkTestsStarting] = useState(false);
+  // "Generate Missing Acceptance Criteria": the last run on this page (the source it ran for, its plan, per-story
+  // progress and how many criteria it added), and a guard so a second click while one runs starts nothing.
+  const [bulkCriteria, setBulkCriteria] = useState<{ sourceId: string; plan: BulkCriteriaPlan; progress: BulkProgress; created: number } | null>(null);
+  const bulkCriteriaActive = useRef(false);
+  const [bulkCriteriaStarting, setBulkCriteriaStarting] = useState(false);
   // Open-and-show requests: a section (overview jump) or a requirement group (after generating its tests).
   const [revealSection, setRevealSection] = useState<{ id: string; request: DisclosureRequest } | null>(null);
   const [revealGroup, setRevealGroup] = useState<{ key: string; request: DisclosureRequest } | null>(null);
@@ -298,20 +309,24 @@ export function RequirementWorkspace({
   // A source that already has an analysis is only analysed again on an explicit, confirmed regenerate;
   // otherwise the server returns the stored analysis without calling the AI.
   const analysisDone = analysis !== null || questions.length > 0;
-  const onAnalyze = () => {
+  const onAnalyze = async () => {
     if (!selectedId) return;
+    const sourceId = selectedId;
     const regenerate = analysisDone;
     if (
       regenerate &&
-      !window.confirm(
-        'Regenerate the analysis? The source is sent to the AI again. Saved clarification questions, answers and reviews are kept unchanged; only new questions that do not duplicate saved ones are added.',
-      )
+      !(await confirmRegenerate({
+        existing: 1,
+        detail:
+          'The source is sent to the AI again. Saved clarification questions, answers and reviews are kept unchanged; only new questions that do not duplicate saved ones are added.',
+      }))
     ) {
       return;
     }
+    if (selectedIdRef.current !== sourceId) return;
     return runAction('analyze', async () => {
-      const result = await requirementSourcesApi.analyze(selectedId, token, regenerate);
-      await loadDerived(selectedId);
+      const result = await requirementSourcesApi.analyze(sourceId, token, regenerate);
+      await loadDerived(sourceId);
       setAnalysis(result);
     });
   };
@@ -342,13 +357,23 @@ export function RequirementWorkspace({
       await loadDerived(sourceId);
     });
   };
-  const onGenerateRequirements = () => runExtraction(false);
+  // The button and Retry: asked first when this source already has extracted requirements or criteria.
+  const onGenerateRequirements = async () => {
+    if (!selectedId) return;
+    const sourceId = selectedId;
+    const extracted = functionalRequirements.length + nonFunctionalRequirements.length + sourceCriteria.length;
+    if (!(await confirmRegenerate({ existing: extracted, detail: existingCountText(extracted, ['requirement or acceptance criterion', 'requirements and acceptance criteria']) }))) return;
+    if (selectedIdRef.current !== sourceId) return;
+    return runExtraction(false);
+  };
 
   // Additional-requirements workflow — only when the person says yes; extraction is never repeated. A failure
   // keeps its message for the Retry panel; a retry or a second request never duplicates a suggestion.
-  const onGenerateAdditional = () => {
+  const onGenerateAdditional = async () => {
     if (!selectedId) return;
     const sourceId = selectedId;
+    if (!(await confirmRegenerate({ existing: suggestions.length, detail: existingCountText(suggestions.length, ['AI-suggested requirement', 'AI-suggested requirements']) }))) return;
+    if (selectedIdRef.current !== sourceId) return;
     setAdditionalError(null);
     return runAction('generate-additional', async () => {
       try {
@@ -382,19 +407,23 @@ export function RequirementWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extractionStatus, selectedId, loadedFor, canWrite, busy]);
 
-  const onGenerateStories = () =>
-    selectedId &&
-    runAction('generate-stories', async () => {
-      await requirementSourcesApi.generateUserStories(selectedId, token);
-      await loadDerived(selectedId);
+  // A source-level generation step: asked first when the source already has saved items of that kind.
+  const runSourceGeneration = async (key: string, existing: number, noun: [string, string], generate: (sourceId: string) => Promise<unknown>) => {
+    if (!selectedId) return;
+    const sourceId = selectedId;
+    if (!(await confirmRegenerate({ existing, detail: existingCountText(existing, noun) }))) return;
+    if (selectedIdRef.current !== sourceId) return;
+    return runAction(key, async () => {
+      await generate(sourceId);
+      await loadDerived(sourceId);
     });
+  };
+
+  const onGenerateStories = () =>
+    runSourceGeneration('generate-stories', userStories.length, ['user story', 'user stories'], (id) => requirementSourcesApi.generateUserStories(id, token));
 
   const onGenerateBusinessRules = () =>
-    selectedId &&
-    runAction('generate-rules', async () => {
-      await requirementSourcesApi.generateBusinessRules(selectedId, token);
-      await loadDerived(selectedId);
-    });
+    runSourceGeneration('generate-rules', businessRules.length, ['business rule', 'business rules'], (id) => requirementSourcesApi.generateBusinessRules(id, token));
 
   const onAnalyzeQuality = () =>
     selectedId &&
@@ -403,13 +432,84 @@ export function RequirementWorkspace({
       setQualityFindings(findings);
     });
 
-  const onGenerateAcceptanceCriteria = (userStoryId: string) =>
-    runAction(`generate-ac-${userStoryId}`, async () => {
-      await artifactsApi.generateAcceptanceCriteria(userStoryId, token);
+  // Per story / per requirement: what is saved is read at click time from the artifact's own links.
+  const linkedCount = (artifactId: string, artifactType: number) => async () =>
+    countLinked(await artifactsApi.getRelationships(artifactId, token), artifactType);
+
+  // Generates acceptance criteria for every functional requirement of the selected source that has none, through
+  // its user stories, one story at a time (?onlyIfMissing=true: a story that has criteria by then is left alone).
+  // Coverage is re-read first, so a requirement with criteria - user-story ones or ones the SRS states - is never
+  // given more. Nothing is overwritten, so there is no "generate again?" question; a failure is recorded and the
+  // run continues with the next story.
+  const onGenerateMissingCriteria = async () => {
+    if (bulkCriteriaActive.current || !selectedId) return;
+    const sourceId = selectedId;
+    bulkCriteriaActive.current = true;
+    setBulkCriteriaStarting(true);
+    setError(null);
+    try {
+      let plan: BulkCriteriaPlan;
+      try {
+        const [all, m] = await Promise.all([
+          artifactsApi.listForProject(projectId, token),
+          traceabilityApi.getMatrix(projectId, token).catch(() => null),
+        ]);
+        plan = planBulkCriteria(all.filter((a) => a.requirementSourceId === sourceId), all, m);
+      } catch (err) {
+        setError(apiErrorText(err, 'Could not read the requirements and their acceptance criteria. Please try again.'));
+        return;
+      } finally {
+        setBulkCriteriaStarting(false);
+      }
+      const start = startProgress(plan.stories);
+      setBulkCriteria({ sourceId, plan, progress: start, created: 0 });
+      if (plan.stories.length === 0) return;
+      let created = 0;
+      await runBulkTestGeneration(
+        start,
+        async (storyId) => {
+          const result = await artifactsApi.generateAcceptanceCriteria(storyId, token, { onlyIfMissing: true });
+          created += Array.isArray(result) ? result.length : 0;
+        },
+        (progress) => setBulkCriteria({ sourceId, plan, progress, created }),
+        (err) => apiErrorText(err, 'Generation failed.'),
+        async (_id, succeeded) => {
+          if (succeeded && selectedIdRef.current === sourceId) await loadDerived(sourceId);
+        },
+      );
+      onChange?.();
+    } finally {
+      bulkCriteriaActive.current = false;
+    }
+  };
+
+  // Retries one failed story of the last run (same onlyIfMissing request), without re-running the others.
+  const onRetryCriteria = (storyId: string) =>
+    runAction(`generate-ac-${storyId}`, async () => {
+      const result = await artifactsApi.generateAcceptanceCriteria(storyId, token, { onlyIfMissing: true });
+      const added = Array.isArray(result) ? result.length : 0;
+      setBulkCriteria((prev) =>
+        prev && {
+          ...prev,
+          created: prev.created + added,
+          progress: {
+            ...prev.progress,
+            items: prev.progress.items.map((i) => (i.id === storyId ? { ...i, state: 'succeeded' as const, error: undefined } : i)),
+          },
+        },
+      );
       if (selectedId) await loadDerived(selectedId);
+      onChange?.();
     });
 
   const onGenerateTestCases = async (functionalRequirementId: string) => {
+    if (
+      !(await confirmRegenerate({
+        existing: linkedCount(functionalRequirementId, ARTIFACT_TYPE_VALUES.TestCase),
+        detail: 'This requirement already has test cases. Existing test cases are kept; only new ones are added.',
+      }))
+    )
+      return;
     const succeeded = await runAction(`generate-tc-${functionalRequirementId}`, async () => {
       await artifactsApi.generateTestCases(functionalRequirementId, token);
       if (selectedId) await loadDerived(selectedId);
@@ -477,32 +577,16 @@ export function RequirementWorkspace({
   };
 
   const onGenerateDesign = () =>
-    selectedId &&
-    runAction('generate-design', async () => {
-      await requirementSourcesApi.generateDesign(selectedId, token);
-      await loadDerived(selectedId);
-    });
+    runSourceGeneration('generate-design', designArtifacts.length, ['solution design', 'solution designs'], (id) => requirementSourcesApi.generateDesign(id, token));
 
   const onGenerateDataEntities = () =>
-    selectedId &&
-    runAction('generate-data-entities', async () => {
-      await requirementSourcesApi.generateDataEntities(selectedId, token);
-      await loadDerived(selectedId);
-    });
+    runSourceGeneration('generate-data-entities', dataEntities.length, ['data entity', 'data entities'], (id) => requirementSourcesApi.generateDataEntities(id, token));
 
   const onGenerateApiSpecs = () =>
-    selectedId &&
-    runAction('generate-api-specs', async () => {
-      await requirementSourcesApi.generateApiSpecs(selectedId, token);
-      await loadDerived(selectedId);
-    });
+    runSourceGeneration('generate-api-specs', apiSpecifications.length, ['API spec', 'API specs'], (id) => requirementSourcesApi.generateApiSpecs(id, token));
 
   const onGenerateTasks = () =>
-    selectedId &&
-    runAction('generate-tasks', async () => {
-      await requirementSourcesApi.generateTasks(selectedId, token);
-      await loadDerived(selectedId);
-    });
+    runSourceGeneration('generate-tasks', implementationTasks.length, ['implementation task', 'implementation tasks'], (id) => requirementSourcesApi.generateTasks(id, token));
 
   // §24 — a review decision, with the reviewer's comment (the reason, for a rejection) recorded on it.
   // Resolves to the outcome, which the card shows beside its own Approve/Reject buttons (the workspace
@@ -713,6 +797,9 @@ export function RequirementWorkspace({
   };
 
   const bulkTestsRunning = bulkTestsStarting || bulkTests?.progress.running === true;
+  const bulkCriteriaRunning = bulkCriteriaStarting || bulkCriteria?.progress.running === true;
+  // Acceptance-criteria coverage of the selected source's FRs, from the data on screen (re-read at click time).
+  const criteriaPlan = loadedFor === selectedId && matrix ? planBulkCriteria(functionalRequirements, artifacts, matrix) : null;
   // Test-case generation for one requirement: Generate → Generating… → ✓ Generated (+ Generate more, which adds another set).
   const testGenerateActions = (frId: string, generated: boolean) => {
     const fr = testRequirements.find((a) => a.id === frId);
@@ -797,6 +884,7 @@ export function RequirementWorkspace({
 
   return (
     <div className="req">
+      {regenerateDialog}
       {actionsSlot && testActions && createPortal(testActions, actionsSlot)}
       {error && (
         <div className="alert alert-danger req-alert" role="alert">
@@ -959,6 +1047,7 @@ export function RequirementWorkspace({
                     plan={plansForSelected?.analyze ?? null}
                     token={token}
                     canWrite={canWrite}
+                    confirmStart={() => confirmRegenerate({ existing: analysisDone ? 1 : 0 })}
                     onChanged={() => setPlanStamp((n) => n + 1)}
                     onSaved={() => {
                       loadDerived(selectedId);
@@ -978,6 +1067,10 @@ export function RequirementWorkspace({
                     plan={plansForSelected?.generate ?? null}
                     token={token}
                     canWrite={canWrite}
+                    confirmStart={() => {
+                      const extracted = functionalRequirements.length + nonFunctionalRequirements.length + sourceCriteria.length;
+                      return confirmRegenerate({ existing: extracted, detail: existingCountText(extracted, ['requirement or acceptance criterion', 'requirements and acceptance criteria']) });
+                    }}
                     onChanged={() => setPlanStamp((n) => n + 1)}
                     onSaved={() => {
                       loadDerived(selectedId);
@@ -987,6 +1080,18 @@ export function RequirementWorkspace({
                 )}
                 {generateButton('generate-stories', 'Generate user stories', 'Generating…', onGenerateStories, needsFr, false, needsFrHint, userStories.length)}
                 {generateButton('generate-rules', 'Extract business rules', 'Generating…', onGenerateBusinessRules, needsFr, false, needsFrHint, businessRules.length)}
+              </PipelineStep>
+              <PipelineStep n={3} title="Acceptance criteria">
+                <BulkCriteriaPanel
+                  plan={criteriaPlan}
+                  run={bulkCriteria && bulkCriteria.sourceId === selectedId ? bulkCriteria : null}
+                  running={bulkCriteriaRunning}
+                  loading={selectedId !== null && loadedFor !== selectedId}
+                  disabledHint={needsFrHint}
+                  retrying={busy?.startsWith('generate-ac-') ? busy.slice('generate-ac-'.length) : null}
+                  onGenerate={onGenerateMissingCriteria}
+                  onRetry={onRetryCriteria}
+                />
               </PipelineStep>
             </div>
           )}
@@ -1225,7 +1330,7 @@ export function RequirementWorkspace({
               )}
               {userStories.length > 0 && (
                 <ArtifactSection id="sec-stories" title="User Stories" noun={['story', 'stories']} items={userStories}
-                  groups={storyGroups} reveal={reveal('sec-stories')} {...reviewProps} onGenerateAcceptanceCriteria={onGenerateAcceptanceCriteria} />
+                  groups={storyGroups} reveal={reveal('sec-stories')} {...reviewProps} />
               )}
               {acceptanceCriteria.length > 0 && (
                 <ArtifactSection id="sec-criteria" title="Acceptance Criteria — generated for user stories" noun={['criterion', 'criteria']} items={acceptanceCriteria}
@@ -1892,7 +1997,6 @@ function ArtifactSection({
   onReject,
   onChangeStatus,
   onSaved,
-  onGenerateAcceptanceCriteria,
   onGenerateTestCases,
   focus,
 }: {
@@ -1918,7 +2022,6 @@ function ArtifactSection({
   onReject: (id: string, comment: string | undefined, version: number) => Promise<DecisionOutcome>;
   onChangeStatus: (id: string, status: number) => Promise<unknown>;
   onSaved: () => void;
-  onGenerateAcceptanceCriteria?: (id: string) => Promise<unknown>;
   onGenerateTestCases?: (id: string) => Promise<unknown>;
   /** A guidance deep link's target: its group and card open, and the card is highlighted. */
   focus?: { id: string; request: DisclosureRequest } | null;
@@ -1928,7 +2031,6 @@ function ArtifactSection({
   const changeStatus = async (artifactId: string, status: number) => {
     await onChangeStatus(artifactId, status);
   };
-  const generateCriteria = onGenerateAcceptanceCriteria && (async (storyId: string) => void (await onGenerateAcceptanceCriteria(storyId)));
   const generateTests = onGenerateTestCases && (async (frId: string) => void (await onGenerateTestCases(frId)));
   // Draft filter, toggled from the "N draft" count. While on, only draft-bucket items are shown (the rest stay
   // mounted, hidden) and the request opens the section, their groups and their cards; later clicks or
@@ -1952,7 +2054,6 @@ function ArtifactSection({
           onReject={onReject}
           onChangeStatus={changeStatus}
           onSaved={onSaved}
-          onGenerateAcceptanceCriteria={generateCriteria}
           onGenerateTestCases={generateTests}
           collapsible={collapsible}
           reveal={latestRequest(focus?.id === a.id ? focus.request : null, filteredOut(a) ? null : draftOnly)}

@@ -50,7 +50,8 @@ interface Props {
   // §24 — the other human workflow moves (submit for review, return to draft, reopen review).
   onChangeStatus?: (id: string, status: number) => Promise<void>;
   onSaved: () => void;
-  onGenerateAcceptanceCriteria?: (userStoryId: string) => Promise<void>;
+  // Acceptance criteria are no longer generated per story here: Analysis has one "Generate Missing
+  // Acceptance Criteria" run for every requirement without any (lib/bulkAcceptanceCriteria.ts).
   onGenerateTestCases?: (functionalRequirementId: string) => Promise<void>;
   // Compact mode for generated collections: header and a one-line preview until expanded. Actions and
   // review are unchanged once the card is open.
@@ -101,7 +102,6 @@ export function ArtifactCard({
   onReject,
   onChangeStatus,
   onSaved,
-  onGenerateAcceptanceCriteria,
   onGenerateTestCases,
   collapsible = false,
   reveal = null,
@@ -356,12 +356,6 @@ export function ArtifactCard({
               title="Confirm this target value as a validated requirement. This does not approve the NFR.">
               <IconCheck width={14} height={14} />
               Confirm target
-            </button>
-          )}
-          {artifact.artifactType === ARTIFACT_TYPE_VALUES.UserStory && onGenerateAcceptanceCriteria && canGenerateDownstream(artifact.status) && (
-            <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act(onGenerateAcceptanceCriteria)}>
-              <IconSparkles width={14} height={14} />
-              Generate acceptance criteria
             </button>
           )}
           {(artifact.artifactType === ARTIFACT_TYPE_VALUES.FunctionalRequirement || artifact.artifactType === ARTIFACT_TYPE_VALUES.NonFunctionalRequirement) &&

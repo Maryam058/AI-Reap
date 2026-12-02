@@ -27,6 +27,7 @@ export function AiRunPanel({
   canWrite,
   onChanged,
   onSaved,
+  confirmStart,
 }: {
   sourceId: string;
   operation: AiPlanOperation;
@@ -35,6 +36,8 @@ export function AiRunPanel({
   canWrite: boolean;
   onChanged: () => void;
   onSaved: () => void;
+  /** Asked before a new batched run starts (the shared "generate again?" check); false leaves everything as it is. */
+  confirmStart?: () => Promise<boolean>;
 }) {
   const [run, setRun] = useState<AiChunkRun | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -79,7 +82,10 @@ export function AiRunPanel({
           type="button"
           className="btn btn-secondary btn-sm"
           disabled={busy !== null}
-          onClick={() => act('start', () => aiRunsApi.start(sourceId, operation, token))}
+          onClick={async () => {
+            if (confirmStart && !(await confirmStart())) return;
+            await act('start', () => aiRunsApi.start(sourceId, operation, token));
+          }}
         >
           {busy === 'start' ? 'Preparing…' : 'Process in batches'}
         </button>

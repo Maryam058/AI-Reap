@@ -200,7 +200,7 @@ public class EvidenceAwarePromptTests
     // ---- versions and routing ---------------------------------------------------------------------
 
     [Fact]
-    public async Task Both_stages_record_their_v2_template_version_linked_or_not()
+    public async Task Both_stages_record_their_current_template_version_linked_or_not()
     {
         var w = new World();
         var fr = w.Fr("FR-001", ArtifactStatus.Approved, "Submit leave", Checked("verified"));
@@ -215,7 +215,7 @@ public class EvidenceAwarePromptTests
 
         var versions = InMemoryAiReapDb.Rows(w.Db.AIExecutions).Select(e => (e.OperationType, e.PromptTemplateVersion)).ToList();
         Assert.Equal(3, versions.Count);
-        Assert.Equal(2, versions.Count(v => v == ("AcceptanceCriteriaGeneration", "AcceptanceCriteriaGeneration-v2")));
+        Assert.Equal(2, versions.Count(v => v == ("AcceptanceCriteriaGeneration", "AcceptanceCriteriaGeneration-v3")));
         Assert.Single(versions, v => v == ("TestCaseGeneration", "TestCaseGeneration-v2"));
     }
 

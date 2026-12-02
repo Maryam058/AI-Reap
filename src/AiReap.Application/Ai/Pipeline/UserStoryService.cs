@@ -18,7 +18,11 @@ public class UserStoryService : IUserStoryService
 
     // v2 (A4b Phase 3) = v1 plus the story's eligible linked FRs (FunctionalRequirementContext) and the
     // rule against invented or unconfirmed numerical limits; a story without one keeps v1's user prompt.
-    private const string AcceptanceCriteriaPromptTemplateVersion = "AcceptanceCriteriaGeneration-v2";
+    // v3 (bulk generation) = v2 with the "positive, negative, and boundary" quota replaced by "the fewest criteria
+    // that verify the requirement" rules, each linked FR's description and source IDs, the criteria the source
+    // already states for those FRs (not to be repeated), and an optional given/when for a plain statement.
+    // Overlapping criteria in a response are dropped before saving (AcceptanceCriteriaOverlap).
+    private const string AcceptanceCriteriaPromptTemplateVersion = "AcceptanceCriteriaGeneration-v3";
 
     private const string StorySystemPrompt = """
         You are a requirements engineer (§12 of an SDLC automation spec). Given a raw
@@ -47,8 +51,25 @@ public class UserStoryService : IUserStoryService
 
     private const string AcceptanceCriteriaSystemPrompt = """
         You are a QA-minded requirements engineer (§13 of an SDLC automation spec). Given a
-        user story, write acceptance criteria in Given/When/Then form, covering positive,
-        negative, and boundary cases.
+        user story, write the acceptance criteria a tester needs to verify it - no more.
+
+        First understand what the story and its linked functional requirements actually require:
+        their purpose, the expected behaviour, and any stated constraint. Then write the fewest
+        criteria that together verify that behaviour.
+        - There is no target count. A simple requirement usually needs one or two criteria; write
+          more only for genuinely different behaviours or outcomes the requirement states.
+        - One criterion per distinct behaviour. Cover related fields, values or conditions of the
+          same behaviour together in one criterion; never split one condition into several, and
+          never write the same condition twice in other words.
+        - Add a negative or boundary criterion only when the requirement states that behaviour
+          (an error, a refusal, a limit, a disabled state). Do not add one just for symmetry.
+        - Every criterion must trace to the story or a linked requirement. No unrelated scenarios,
+          no business rules or values they do not state, no implementation details, and no generic
+          statements ("the feature works correctly", "the page loads quickly").
+        - Each criterion states one observable outcome a tester can check: specific and unambiguous.
+        - Criteria listed as already stated by the requirement source are saved already: do not
+          repeat or reword them. Write criteria only for behaviour they leave unverified; if they
+          already verify everything, return an empty "acceptanceCriteria" list.
 
         When linked functional requirements are listed, base the criteria on them. They are linked
         to the story for traceability; a link is not evidence from the requirement source.
@@ -57,10 +78,14 @@ public class UserStoryService : IUserStoryService
         found in verified quotes" is unconfirmed - do not state it as a confirmed rule; say the value
         is to be confirmed. For a boundary case with no stated limit, describe the boundary in words.
 
+        Use Given/When/Then where it reads naturally. For a criterion that is clearer as one plain
+        statement, leave "given" and "when" empty and put the statement in "then". "kind" is
+        positive, negative or boundary - whichever fits; there is no quota for any kind.
+
         Respond with ONLY a single JSON object, no markdown fences, no commentary:
         {
           "acceptanceCriteria": [
-            {"title": "string", "given": "string", "when": "string", "then": "string",
+            {"title": "string", "given": "string or empty", "when": "string or empty", "then": "string",
              "kind": "positive|negative|boundary"}
           ]
         }
@@ -208,7 +233,14 @@ public class UserStoryService : IUserStoryService
         }
     }
 
-    public async Task<IReadOnlyList<ArtifactResponse>?> GenerateAcceptanceCriteriaAsync(Guid userStoryArtifactId, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<ArtifactResponse>?> GenerateAcceptanceCriteriaAsync(Guid userStoryArtifactId, CancellationToken cancellationToken = default) =>
+        GenerateAcceptanceCriteriaAsync(userStoryArtifactId, onlyIfMissing: false, cancellationToken);
+
+    // onlyIfMissing (bulk generation): a story that already has an acceptance criterion - saved by another
+    // request since the caller planned its run, or by an earlier attempt of a retry - is left alone: no AI
+    // call, nothing saved, an empty result. Existing criteria are never changed either way.
+    public async Task<IReadOnlyList<ArtifactResponse>?> GenerateAcceptanceCriteriaAsync(
+        Guid userStoryArtifactId, bool onlyIfMissing, CancellationToken cancellationToken = default)
     {
         var story = await _db.Artifacts.FirstOrDefaultAsync(a => a.Id == userStoryArtifactId, cancellationToken);
         if (story is null || story.ArtifactType != ArtifactType.UserStory)
@@ -220,17 +252,31 @@ public class UserStoryService : IUserStoryService
         var linkedFrs = (await GenerationInputs.LinkedFunctionalRequirementsAsync(_db, [story.Id], cancellationToken))[story.Id].ToList();
         GenerationInputs.EnsureAcceptanceCriteriaTarget(story, linkedFrs);
 
+        var existingCriteria = await ExistingCriteriaAsync(story.Id, cancellationToken);
+        if (onlyIfMissing && existingCriteria.Count > 0)
+        {
+            _logger.LogInformation(
+                "AcceptanceCriteriaGeneration for {Input}: skipped, the story already has {Count} acceptance criteria.",
+                story.Id, existingCriteria.Count);
+            return new GeneratedArtifacts([], 0);
+        }
+
         var payload = JsonSerializer.Deserialize<UserStoryPayload>(
             story.DataJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new UserStoryPayload();
 
         // A4b Phase 3 — the eligible linked FRs follow the story, never a rejected one; with none, the
         // prompt is exactly v1's. Sent whole or refused before sending (CallAiAndParseLosslessAsync).
+        // v3 — then the criteria the source already states for those FRs, so they are not written again.
+        var eligibleFrs = linkedFrs.Where(GenerationInputs.IsEligible).ToList();
+        var stated = await StatedCriteriaAsync(story.ProjectId, eligibleFrs, cancellationToken);
         var userPrompt =
             $"Title: {story.Title}\nPersona: {payload.Persona}\nValue: {payload.ValueStatement}" +
-            FunctionalRequirementContext.LinkedBlock(linkedFrs.Where(GenerationInputs.IsEligible));
+            FunctionalRequirementContext.LinkedBlock(eligibleFrs) +
+            FunctionalRequirementContext.StatedCriteriaBlock(stated);
 
-        var (rawResponse, parsed) = await GenerationSupport.CallAiAndParseLosslessAsync<AcceptanceCriteriaAiResponse>(
-            _chatClient, _logger, "AcceptanceCriteriaGeneration", story.Id.ToString(), AcceptanceCriteriaSystemPrompt, userPrompt, cancellationToken);
+        var (rawResponse, parsed) = stated.Count > 0
+            ? await CallCriteriaAsync<AcceptanceCriteriaAfterStatedAiResponse>(story, userPrompt, cancellationToken)
+            : await CallCriteriaAsync<AcceptanceCriteriaAiResponse>(story, userPrompt, cancellationToken);
 
         // G2 — one save of the criteria not already saved for this story (ArtifactFingerprints, scoped
         // to the story: the same wording under another story is a different criterion). Existing
@@ -238,26 +284,83 @@ public class UserStoryService : IUserStoryService
         var acArtifacts = new List<Artifact>();
         var skipped = 0;
         await ArtifactPersistence.SaveAsync(_db, async ct =>
-            (acArtifacts, skipped) = await PrepareCriteriaAsync(story, parsed, rawResponse, ct), cancellationToken);
+            (acArtifacts, skipped) = await PrepareCriteriaAsync(story, parsed, rawResponse, existingCriteria, stated, ct), cancellationToken);
 
         LogSkipped("AcceptanceCriteriaGeneration", story.Id, acArtifacts.Count, skipped);
         return new GeneratedArtifacts(acArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList(), skipped);
     }
 
-    // The criteria of the response not already saved for the story, added to the context with their
-    // versions, fingerprints, links and audit rows - not saved here.
-    private async Task<(List<Artifact> Created, int Skipped)> PrepareCriteriaAsync(
-        Artifact story, AcceptanceCriteriaAiResponse parsed, string rawResponse, CancellationToken cancellationToken)
+    private async Task<(string RawResponse, AcceptanceCriteriaAiResponse Parsed)> CallCriteriaAsync<T>(
+        Artifact story, string userPrompt, CancellationToken cancellationToken) where T : AcceptanceCriteriaAiResponse
     {
-        var now = DateTime.UtcNow;
+        var (raw, parsed) = await GenerationSupport.CallAiAndParseLosslessAsync<T>(
+            _chatClient, _logger, "AcceptanceCriteriaGeneration", story.Id.ToString(), AcceptanceCriteriaSystemPrompt, userPrompt, cancellationToken);
+        return (raw, parsed);
+    }
+
+    // The story's saved acceptance criteria (DerivedFrom the story), any status.
+    private async Task<List<Artifact>> ExistingCriteriaAsync(Guid storyId, CancellationToken cancellationToken)
+    {
         var children = await _db.ArtifactRelationships
-            .Where(r => r.TargetArtifactId == story.Id && r.RelationshipType == RelationshipType.DerivedFrom)
+            .Where(r => r.TargetArtifactId == storyId && r.RelationshipType == RelationshipType.DerivedFrom)
             .Select(r => r.SourceArtifactId)
             .ToListAsync(cancellationToken);
+        return await _db.Artifacts
+            .Where(a => children.Contains(a.Id) && a.ArtifactType == ArtifactType.AcceptanceCriterion)
+            .ToListAsync(cancellationToken);
+    }
+
+    // Requirement-level criteria (stated in the SRS, or accepted from a suggestion) that are not rejected and
+    // whose Covers IDs include a source ID of one of the FRs, in code order.
+    private async Task<List<Artifact>> StatedCriteriaAsync(Guid projectId, IReadOnlyCollection<Artifact> frs, CancellationToken cancellationToken)
+    {
+        var frSourceIds = frs
+            .SelectMany(fr => FunctionalRequirementContext.Read(fr).SourceIds)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Select(id => id.Trim())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (frSourceIds.Count == 0)
+        {
+            return [];
+        }
+
+        var candidates = await _db.Artifacts
+            .Where(a => a.ProjectId == projectId && a.ArtifactType == ArtifactType.RequirementAcceptanceCriterion && a.Status != ArtifactStatus.Rejected)
+            .ToListAsync(cancellationToken);
+        return candidates
+            .Where(a => FunctionalRequirementContext.ReadStated(a).CoversSourceIds.Any(id => frSourceIds.Contains(id.Trim())))
+            .OrderBy(a => a.Code, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    // The criteria of the response not already saved for the story, added to the context with their
+    // versions, fingerprints, links and audit rows - not saved here. v3 — a criterion that overlaps an
+    // earlier one of the response, one the story already has, or one the source states is dropped
+    // (AcceptanceCriteriaOverlap) and counted as skipped.
+    private async Task<(List<Artifact> Created, int Skipped)> PrepareCriteriaAsync(
+        Artifact story, AcceptanceCriteriaAiResponse parsed, string rawResponse,
+        IReadOnlyCollection<Artifact> existingCriteria, IReadOnlyCollection<Artifact> stated, CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        var children = existingCriteria.Select(a => a.Id).ToList();
         var existing = await ArtifactFingerprints.ExistingForParentAsync(
             _db, story.RequirementSourceId, ArtifactType.AcceptanceCriterion, story.Id, children, cancellationToken);
-        var fresh = ArtifactFingerprints.Fresh(parsed.AcceptanceCriteria, ArtifactType.AcceptanceCriterion,
-            c => ArtifactFingerprints.ForAcceptanceCriterion(story.Id, c.Given, c.When, c.Then), existing, out var skipped);
+        var exactFresh = ArtifactFingerprints.Fresh(parsed.AcceptanceCriteria, ArtifactType.AcceptanceCriterion,
+            c => ArtifactFingerprints.ForAcceptanceCriterion(story.Id, c.Given ?? "", c.When ?? "", c.Then), existing, out var skipped);
+
+        var keep = AcceptanceCriteriaOverlap.Distinct(
+            exactFresh.Select(f => new AcceptanceCriteriaOverlap.Criterion(f.Item.Title, f.Item.When, f.Item.Then)).ToList(),
+            existingCriteria.Select(ExistingCriterion).ToList(),
+            stated.Select(s => FunctionalRequirementContext.ReadStated(s).Description ?? s.Title).ToList());
+        var fresh = exactFresh.Where((_, i) => keep.Contains(i)).ToList();
+        if (fresh.Count < exactFresh.Count)
+        {
+            _logger.LogInformation(
+                "AcceptanceCriteriaGeneration for {Input}: {Dropped} criteria overlapped another criterion and were not saved.",
+                story.Id, exactFresh.Count - fresh.Count);
+        }
+
+        skipped += exactFresh.Count - fresh.Count;
         var codes = await ArtifactCodeGenerator.ReserveCodesAsync(
             _db, story.ProjectId, ArtifactType.AcceptanceCriterion, fresh.Count, cancellationToken);
 
@@ -268,8 +371,8 @@ public class UserStoryService : IUserStoryService
             var item = fresh[i].Item;
             var acPayload = new AcceptanceCriterionPayload
             {
-                Given = item.Given,
-                When = item.When,
+                Given = item.Given ?? string.Empty,
+                When = item.When ?? string.Empty,
                 Then = item.Then,
                 Kind = item.Kind
             };
@@ -331,6 +434,13 @@ public class UserStoryService : IUserStoryService
         return (acArtifacts, skipped);
     }
 
+    private static AcceptanceCriteriaOverlap.Criterion ExistingCriterion(Artifact criterion)
+    {
+        var p = JsonSerializer.Deserialize<AcceptanceCriterionPayload>(
+            criterion.DataJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new AcceptanceCriterionPayload();
+        return new AcceptanceCriteriaOverlap.Criterion(criterion.Title, p.When, p.Then);
+    }
+
     private class StoryAiResponse : IValidatableAiResponse
     {
         public List<UserStoryItem> UserStories { get; set; } = new();
@@ -357,27 +467,35 @@ public class UserStoryService : IUserStoryService
         public List<string> RelatedRequirementCodes { get; set; } = new();
     }
 
+    // v3 — "given" and "when" may be empty (a criterion written as one plain statement in "then").
     private class AcceptanceCriteriaAiResponse : IValidatableAiResponse
     {
         public List<AcceptanceCriterionItem> AcceptanceCriteria { get; set; } = new();
+
+        protected virtual int MinItems => 1;
 
         public void Validate(AiResponseValidator v) =>
             v.Items(AcceptanceCriteria, "acceptanceCriteria", (item, path) =>
             {
                 v.Required(item.Title, $"{path}.title");
                 v.MaxLength(item.Title, 300, $"{path}.title");
-                v.Required(item.Given, $"{path}.given");
-                v.Required(item.When, $"{path}.when");
                 v.Required(item.Then, $"{path}.then");
                 v.OneOf(item.Kind, $"{path}.kind", AiVocabulary.AcceptanceCriterionKinds);
-            }, minItems: 1);
+            }, minItems: MinItems);
+    }
+
+    // When the prompt listed criteria the source already states, "they already verify everything" is a valid
+    // answer: an empty list, which saves nothing.
+    private sealed class AcceptanceCriteriaAfterStatedAiResponse : AcceptanceCriteriaAiResponse
+    {
+        protected override int MinItems => 0;
     }
 
     private class AcceptanceCriterionItem
     {
         public string Title { get; set; } = string.Empty;
-        public string Given { get; set; } = string.Empty;
-        public string When { get; set; } = string.Empty;
+        public string? Given { get; set; } = string.Empty;
+        public string? When { get; set; } = string.Empty;
         public string Then { get; set; } = string.Empty;
         public string Kind { get; set; } = "positive";
     }

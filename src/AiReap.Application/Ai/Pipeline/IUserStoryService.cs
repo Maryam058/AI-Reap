@@ -10,4 +10,8 @@ public interface IUserStoryService
     Task<IReadOnlyList<ArtifactResponse>> GenerateStoriesAsync(Guid requirementSourceId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<ArtifactResponse>?> GenerateAcceptanceCriteriaAsync(Guid userStoryArtifactId, CancellationToken cancellationToken = default);
+
+    // Bulk generation: with onlyIfMissing, a story that already has acceptance criteria is left alone (no AI
+    // call, an empty result), so a retried or overlapping bulk run never adds a second set.
+    Task<IReadOnlyList<ArtifactResponse>?> GenerateAcceptanceCriteriaAsync(Guid userStoryArtifactId, bool onlyIfMissing, CancellationToken cancellationToken = default);
 }

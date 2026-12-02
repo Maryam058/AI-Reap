@@ -40,8 +40,13 @@ export const artifactsApi = {
   confirmNfrTarget: (artifactId: string, version: number, token: string | null) =>
     apiClient.post<ArtifactSummary>(`/api/artifacts/${artifactId}/nfr-confirmation`, { version }, token),
 
-  generateAcceptanceCriteria:(userStoryArtifactId: string, token: string | null) =>
-    apiClient.post<ArtifactSummary[]>(`/api/artifacts/${userStoryArtifactId}/generate-acceptance-criteria`, {}, token),
+  /** Used only by Analysis "Generate Missing Acceptance Criteria", always with onlyIfMissing: a story that already has criteria is left alone (empty result). */
+  generateAcceptanceCriteria: (userStoryArtifactId: string, token: string | null, options?: { onlyIfMissing?: boolean }) =>
+    apiClient.post<ArtifactSummary[]>(
+      `/api/artifacts/${userStoryArtifactId}/generate-acceptance-criteria${options?.onlyIfMissing ? '?onlyIfMissing=true' : ''}`,
+      {},
+      token,
+    ),
 
   generateTestCases: (functionalRequirementArtifactId: string, token: string | null) =>
     apiClient.post<ArtifactSummary[]>(`/api/artifacts/${functionalRequirementArtifactId}/generate-test-cases`, {}, token),

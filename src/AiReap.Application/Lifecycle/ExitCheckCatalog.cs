@@ -189,8 +189,8 @@ public static class ExitCheckCatalog
             (BlockerReasons.NeedsApproval, Approve("user stories", new(CheckAreas.Analysis, "sec-stories")))),
         [ExitCheckKeys.CriteriaApproved] = Check(CheckKinds.Approval, "Approve every acceptance criterion.",
             (BlockerReasons.NoneYet, Generate("No acceptance criteria yet",
-                "Open Analysis › User stories and generate acceptance criteria for each story.",
-                new(CheckAreas.Analysis, "sec-stories"), "ArtifactsController.GenerateAcceptanceCriteria")),
+                "Open Analysis and use Generate missing acceptance criteria.",
+                new(CheckAreas.Analysis, "sec-generate-ac"), "ArtifactsController.GenerateAcceptanceCriteria")),
             (BlockerReasons.NeedsApproval, Approve("acceptance criteria", new(CheckAreas.Analysis, "sec-criteria")))),
         [ExitCheckKeys.QualityRun] = Check(CheckKinds.Action, "Run the requirement quality analysis.",
             (BlockerReasons.NotRun, new(CheckKinds.Action, "Not run yet",
@@ -208,8 +208,8 @@ public static class ExitCheckCatalog
                 "Open Analysis, select the requirement's source and generate user stories.",
                 new(CheckAreas.Analysis, "sec-stories"), "RequirementSourcesController.GenerateUserStories")),
             (BlockerReasons.NoCriteria, Generate("No acceptance criteria",
-                "Open the requirement's user story in Analysis and generate acceptance criteria for it.",
-                new(CheckAreas.Analysis, "sec-stories"), "ArtifactsController.GenerateAcceptanceCriteria"))),
+                "Open Analysis and use Generate missing acceptance criteria; it covers every requirement without any.",
+                new(CheckAreas.Analysis, "sec-generate-ac"), "ArtifactsController.GenerateAcceptanceCriteria"))),
 
         // ---- Design -----------------------------------------------------------------------------
         [ExitCheckKeys.DesignApproved] = Check(CheckKinds.Approval, "Approve the solution design.",

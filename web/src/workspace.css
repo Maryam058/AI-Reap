@@ -1205,6 +1205,12 @@ main {
   line-height: 1.6;
   color: var(--text-secondary);
 }
+.dialog-text-detail {
+  display: block;
+  margin-top: 0.5rem;
+  font-size: 0.83rem;
+  color: var(--muted);
+}
 .dialog-form {
   display: flex;
   flex-direction: column;
@@ -4559,6 +4565,31 @@ a.btn-ghost {
 .bulk-tc-loading {
   align-self: center;
   font-size: 0.8rem;
+}
+/* Analysis "Generate Missing Acceptance Criteria": button, coverage line, run status, full step width. */
+.bulk-ac {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.bulk-ac-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.bulk-ac-coverage {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.bulk-ac .bulk-tc-skipped {
+  margin: 0;
+}
+.bulk-ac-status {
+  margin-top: 0.25rem;
 }
 /* A page's slot for a stage's top-level actions; takes no space until the workspace fills it. */
 .stage-actions-slot:empty {

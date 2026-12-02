@@ -733,7 +733,7 @@ public class GenerationInputIntegrityTests
 
         Assert.Equal(
             // A4b Phase 3 bumped acceptance criteria and test cases (EvidenceAwarePromptTests).
-            new[] { "AcceptanceCriteriaGeneration-v2", "BusinessRuleExtraction-v1", "SolutionDesignGeneration-v1", "TestCaseGeneration-v2" },
+            new[] { "AcceptanceCriteriaGeneration-v3", "BusinessRuleExtraction-v1", "SolutionDesignGeneration-v1", "TestCaseGeneration-v2" },
             InMemoryAiReapDb.Rows(w.Db.AIExecutions).Select(e => e.PromptTemplateVersion).Distinct().Order());
     }
 
@@ -1237,6 +1237,9 @@ public class GenerationInputIntegrityTests
             CriteriaRequested.Add(userStoryArtifactId);
             return Task.FromResult<IReadOnlyList<ArtifactResponse>?>(Array.Empty<ArtifactResponse>());
         }
+
+        public Task<IReadOnlyList<ArtifactResponse>?> GenerateAcceptanceCriteriaAsync(Guid userStoryArtifactId, bool onlyIfMissing, CancellationToken cancellationToken = default) =>
+            GenerateAcceptanceCriteriaAsync(userStoryArtifactId, cancellationToken);
 
         public Task<IReadOnlyList<QualityFinding>> AnalyzeAsync(Guid requirementSourceId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<QualityFinding>>([]);
