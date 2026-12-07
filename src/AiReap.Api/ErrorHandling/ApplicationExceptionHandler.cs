@@ -141,6 +141,13 @@ public sealed class ApplicationExceptionHandler(ILogger<ApplicationExceptionHand
                 "A batched run is already active for this source.", active.Message, false,
                 new Dictionary<string, object?> { ["activeRunId"] = active.ActiveRunId }),
 
+            // ADR-004 phase 4: a later SRS version is not compared while an earlier one has unresolved decisions; the
+            // blockers say which decisions, and for whom.
+            Application.RequirementSources.SrsComparisonBlockedException blocked => (
+                StatusCodes.Status409Conflict, "srs_comparison_blocked",
+                "An earlier version's review is not finished.", blocked.Message, false,
+                new Dictionary<string, object?> { ["versionNumber"] = blocked.VersionNumber, ["blockers"] = blocked.Blockers }),
+
             // Wrong state for the request: skipped stage, already decided, pending request, lost race.
             ConflictException conflict => (
                 StatusCodes.Status409Conflict, "conflict",

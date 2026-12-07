@@ -118,3 +118,13 @@ test('a rejected requirement or story is never offered as a link target', async 
   assert.deepEqual(linkCandidates(story, rows, gaps, rejected).map((c) => c.code), ['FR-2', 'NFR-1']);
   assert.deepEqual(linkCandidates(criterion, rows, gaps, rejected).map((c) => c.code), ['US-1']);
 });
+
+test('a retired requirement keeps its row but is never a coverage gap or counted in coverage', async () => {
+  const { testCoveragePercent } = await import('../src/lib/coverage.ts');
+  const retired = { ...row('FR-9'), retired: true };
+  const rows = [row('FR-1', { userStories: ['US-1'], implementationTasks: ['T-1'], testCases: ['TC-1'] }), retired];
+  assert.equal(rowHasGap(retired), false);
+  const summary = gapsOf(rows, null);
+  assert.deepEqual([summary.withoutStories.length, summary.withoutTests.length], [0, 0]);
+  assert.equal(testCoveragePercent(rows), 100);
+});

@@ -22,6 +22,10 @@ public class MigrationModelConsistencyTests
     private const string S1Migration = "20261019120100_ArtifactCurrentVersionConcurrencyToken";
     private const string RowVersionMigration = "20261020090000_AddArtifactRowVersion";
     private const string SourceFilesMigration = "20261022075854_AddRequirementSourceFiles";
+    private const string SrsVersionsMigration = "20261202104258_AddSrsDocumentVersions";
+    private const string SrsStagingMigration = "20261202120124_AddSrsVersionStaging";
+    private const string SrsReviewMigration = "20261202125129_AddSrsChangeReview";
+    private const string IdempotencyMigration = "20261203072634_AddIdempotencyRecords";
 
     private static AiReapDbContext Context() =>
         new(new DbContextOptionsBuilder<AiReapDbContext>()
@@ -57,13 +61,17 @@ public class MigrationModelConsistencyTests
     {
         using var context = Context();
         var migrations = context.GetService<IMigrationsAssembly>().Migrations.Keys.Order(StringComparer.Ordinal).ToList();
-        Assert.Equal(SourceFilesMigration, migrations[^1]);
-        Assert.Equal(RowVersionMigration, migrations[^2]);
-        Assert.Equal(S1Migration, migrations[^3]);
-        Assert.Equal(D3Migration, migrations[^4]);
+        Assert.Equal(IdempotencyMigration, migrations[^1]);
+        Assert.Equal(SrsReviewMigration, migrations[^2]);
+        Assert.Equal(SrsStagingMigration, migrations[^3]);
+        Assert.Equal(SrsVersionsMigration, migrations[^4]);
+        Assert.Equal(SourceFilesMigration, migrations[^5]);
+        Assert.Equal(RowVersionMigration, migrations[^6]);
+        Assert.Equal(S1Migration, migrations[^7]);
+        Assert.Equal(D3Migration, migrations[^8]);
 
         var snapshot = Relational(context, context.GetService<IMigrationsAssembly>().ModelSnapshot!.Model);
-        var latest = Relational(context, TargetModel(context, SourceFilesMigration));
+        var latest = Relational(context, TargetModel(context, IdempotencyMigration));
         Assert.Empty(context.GetService<IMigrationsModelDiffer>().GetDifferences(latest, snapshot));
     }
 

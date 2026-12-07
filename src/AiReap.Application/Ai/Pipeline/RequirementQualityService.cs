@@ -1,3 +1,4 @@
+using AiReap.Application.RequirementSources;
 using System.Text;
 using AiReap.Application.Common;
 using AiReap.Application.Persistence;
@@ -51,6 +52,7 @@ public class RequirementQualityService : IRequirementQualityService
         var source = await _db.RequirementSources.FirstOrDefaultAsync(s => s.Id == requirementSourceId, cancellationToken)
             ?? throw new KeyNotFoundException($"RequirementSource {requirementSourceId} not found.");
         await _projectAccess.EnsureMemberAsync(source.ProjectId, cancellationToken);
+        SrsVersions.EnsureWholeSourceProcessingAllowed(source);
 
         var candidates = await _db.Artifacts
             .Where(a => a.RequirementSourceId == requirementSourceId &&

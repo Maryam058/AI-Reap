@@ -196,7 +196,12 @@ export const ARTIFACT_STATUS = {
   Rejected: 4,
   Implemented: 5,
   Verified: 6,
+  // ADR-004: removed from a later SRS version and its retirement approved. History; out of every active scope.
+  Retired: 7,
 } as const;
+
+/** Rejected or retired: not part of the project's active requirements and work (ArtifactStatusTransitions.IsInactive). */
+export const isInactiveStatus = (status: number): boolean => status === ARTIFACT_STATUS.Rejected || status === ARTIFACT_STATUS.Retired;
 
 export const ARTIFACT_STATUS_LABELS: Record<number, string> = {
   0: 'AI Generated',
@@ -206,6 +211,7 @@ export const ARTIFACT_STATUS_LABELS: Record<number, string> = {
   4: 'Rejected',
   5: 'Implemented',
   6: 'Verified',
+  7: 'Retired',
 };
 
 export const ARTIFACT_PRIORITY_LABELS: Record<number, string> = {
@@ -226,6 +232,346 @@ export interface RequirementSource {
   createdAt: string;
   // Present only on a single-source read, when the uploaded PDF/DOCX itself is kept.
   originalDocument?: OriginalDocumentInfo | null;
+  // SRS versions: the document's version-1 source (itself for version 1), the version number (1 for every
+  // ordinary source), and - for a later version only - its processing status (SRS_VERSION_STATUS).
+  documentId?: string | null;
+  versionNumber?: number;
+  versionStatus?: SrsVersionStatus | null;
+}
+
+// SRS version processing status, as stored (int). Version 1 has none (null): it is the baseline.
+export const SRS_VERSION_STATUS = {
+  Uploaded: 0,
+  Processing: 1,
+  Processed: 2,
+  Failed: 3,
+  Withdrawn: 4,
+} as const;
+export type SrsVersionStatus = (typeof SRS_VERSION_STATUS)[keyof typeof SRS_VERSION_STATUS];
+
+export interface SrsVersion {
+  sourceId: string;
+  versionNumber: number;
+  fileName?: string | null;
+  sourceType: RequirementSourceType;
+  originalFormat?: string | null;
+  originalLength?: number | null;
+  sha256?: string | null;
+  textLength: number;
+  createdByUserId: string;
+  createdAt: string;
+  status?: SrsVersionStatus | null;
+  statusNote?: string | null;
+  statusChangedByUserId?: string | null;
+  statusChangedAt?: string | null;
+  /** The latest version whose comparison completed (version 1 when none). */
+  isLatestCompared: boolean;
+  /** The version the approved requirements stand for: the latest compared one whose review is complete (else version 1). */
+  isActiveBaseline: boolean;
+  /** A compared version's review progress. */
+  review?: SrsReviewSummary | null;
+}
+
+export interface SrsReviewSummary {
+  required: number;
+  decided: number;
+  open: number;
+  awaitingApproval: number;
+  superseded: number;
+  accepted: number;
+  rejected: number;
+  complete: boolean;
+}
+
+// ---- SRS version comparison (phase 2) and its BA review (phase 3) ----
+
+export const REQUIREMENT_CHANGE_KIND = { Unchanged: 0, Modified: 1, New: 2, Removed: 3, Uncertain: 4 } as const;
+export type RequirementChangeKind = (typeof REQUIREMENT_CHANGE_KIND)[keyof typeof REQUIREMENT_CHANGE_KIND];
+
+export const STAGED_REQUIREMENT_KIND = { Functional: 0, NonFunctional: 1, AcceptanceCriterion: 2 } as const;
+export type StagedRequirementKind = (typeof STAGED_REQUIREMENT_KIND)[keyof typeof STAGED_REQUIREMENT_KIND];
+
+export interface SrsChangeCandidate {
+  artifactId: string;
+  code: string;
+  originalId?: string | null;
+  similarity: number;
+  version?: number | null;
+}
+
+// Where a change stands in the review (ChangeReviewStatus).
+export const CHANGE_REVIEW_STATUS = {
+  Pending: 0,
+  Accepted: 1,
+  Rejected: 2,
+  ModificationRequested: 3,
+  NotRequired: 4,
+  Superseded: 5,
+  RetirementProposed: 6,
+} as const;
+export type ChangeReviewStatus = (typeof CHANGE_REVIEW_STATUS)[keyof typeof CHANGE_REVIEW_STATUS];
+
+// One decision on a change (SrsChangeDecisionKind). Supersede is recorded by the system only.
+export const SRS_CHANGE_DECISION = {
+  Accept: 0,
+  Reject: 1,
+  RequestModification: 2,
+  ApproveRetirement: 3,
+  RejectRetirement: 4,
+  Supersede: 5,
+} as const;
+export type SrsChangeDecisionKind = (typeof SRS_CHANGE_DECISION)[keyof typeof SRS_CHANGE_DECISION];
+
+export const SRS_CHANGE_RESOLUTION = { Default: 0, MatchCandidate: 1, AddAsNew: 2 } as const;
+export type SrsChangeResolution = (typeof SRS_CHANGE_RESOLUTION)[keyof typeof SRS_CHANGE_RESOLUTION];
+
+/** Where a change stands, as the server words it (SrsChangeReviewRules.Outcome). */
+export type SrsChangeOutcome =
+  | 'notRequired'
+  | 'open'
+  | 'modificationRequested'
+  | 'superseded'
+  | 'rejected'
+  | 'awaitingApproval'
+  | 'approved'
+  | 'applied'
+  | 'retired'
+  | 'rejectedByReviewer'
+  | 'resultMissing';
+
+export interface SrsChangeDecision {
+  id: string;
+  changeId: string;
+  versionNumber: number;
+  decision: SrsChangeDecisionKind;
+  resolution: SrsChangeResolution;
+  candidateArtifactId?: string | null;
+  fromStatus: ChangeReviewStatus;
+  toStatus: ChangeReviewStatus;
+  reviewerUserId: string;
+  reviewerRole: string;
+  decidedAt: string;
+  comment?: string | null;
+  resultArtifactId?: string | null;
+  resultArtifactCode?: string | null;
+  resultVersion?: number | null;
+}
+
+export interface SrsChangeDecisionRequest {
+  decision: SrsChangeDecisionKind;
+  comment?: string | null;
+  /** The client's id for this request: a repeated request is answered with the decision it already made. */
+  requestId: string;
+  resolution?: SrsChangeResolution;
+  candidateArtifactId?: string | null;
+}
+
+export interface SrsChangeDecisionResult {
+  replayed: boolean;
+  decision: SrsChangeDecision;
+  comparison: SrsComparison;
+}
+
+export interface SrsChange {
+  id: string;
+  kind: RequirementChangeKind;
+  itemKind?: StagedRequirementKind | null;
+  latestOriginalId?: string | null;
+  previousOriginalId?: string | null;
+  title?: string | null;
+  latestText?: string | null;
+  previousText?: string | null;
+  existingArtifactId?: string | null;
+  existingCode?: string | null;
+  existingStatus?: number | null;
+  matchBasis: 'id' | 'wording' | 'none' | string;
+  confidence?: number | null;
+  idChanged: boolean;
+  reworded: boolean;
+  explanation: string;
+  sourceSection?: string | null;
+  evidenceStatus?: string | null;
+  candidates: SrsChangeCandidate[];
+  reviewStatus: ChangeReviewStatus;
+  decisionRequired: boolean;
+  allowedDecisions: SrsChangeDecisionKind[];
+  outcome: SrsChangeOutcome;
+  existingArtifactVersion?: number | null;
+  resultArtifactId?: string | null;
+  resultArtifactCode?: string | null;
+  resultVersion?: number | null;
+  resultStatus?: number | null;
+  decisions: SrsChangeDecision[];
+}
+
+export interface SrsComparison {
+  versionId: string;
+  versionNumber: number;
+  documentId: string;
+  status?: SrsVersionStatus | null;
+  statusNote?: string | null;
+  comparedAt?: string | null;
+  summary: { new: number; modified: number; unchanged: number; removed: number; uncertain: number; idChanged: number; reworded: number };
+  extraction: {
+    functional: number;
+    nonFunctional: number;
+    acceptanceCriteria: number;
+    statedIdsInDocument: number;
+    missingIds: string[];
+    notStated: number;
+    ignoredSuggestions: number;
+    repeated: number;
+    model?: string | null;
+    promptTemplateVersion?: string | null;
+  };
+  changes: SrsChange[];
+  review: SrsReviewSummary;
+}
+
+// One SRS document and its versions, oldest first. latestComparedVersionId: the latest compared version, else version 1.
+// activeBaselineVersionId: the latest compared version whose review is complete, else version 1 - a comparison alone
+// never moves it. pendingVersionId: the version waiting to be processed - no other version can be uploaded meanwhile.
+export interface SrsDocumentVersions {
+  documentId: string;
+  projectId: string;
+  documentName?: string | null;
+  latestComparedVersionId: string;
+  latestComparedVersionNumber: number;
+  activeBaselineVersionId: string;
+  activeBaselineVersionNumber: number;
+  pendingVersionId?: string | null;
+  versions: SrsVersion[];
+  /** Phase 4: when a version waits to be compared, the unresolved decisions of earlier versions to make first (else empty). */
+  comparisonBlockers?: SrsComparisonBlocker[];
+}
+
+// ---- SRS version impact and incremental generation (phase 4) ----
+
+/** One decision that must be made before a later version can be compared (SrsComparisonGate). */
+export interface SrsComparisonBlocker {
+  versionId: string;
+  versionNumber: number;
+  changeId: string;
+  kind: RequirementChangeKind;
+  label: string;
+  existingCode?: string | null;
+  outcome: SrsChangeOutcome;
+  /** "Business Analyst" or "Reviewer". */
+  waitingFor: string;
+  resultCode?: string | null;
+  resultVersion?: number | null;
+  action: string;
+}
+
+export type SrsImpactCategory = 'new' | 'modified' | 'removed' | 'retired' | 'unchanged' | 'uncertain';
+
+export interface SrsImpactedArtifact {
+  id: string;
+  code: string;
+  title: string;
+  artifactType: string;
+  group: string;
+  status: string;
+  direct: boolean;
+  hops: number;
+  relationshipType: string;
+  path: string;
+  reason: string;
+  approvedOrLater: boolean;
+  openNotice: boolean;
+}
+
+export interface SrsImpactRequirement {
+  changeId: string;
+  category: SrsImpactCategory;
+  changeKind: RequirementChangeKind;
+  outcome: SrsChangeOutcome;
+  /** False when the change was rejected (by the BA or the reviewer) or closed: shown, but not in the totals. */
+  effective: boolean;
+  label: string;
+  artifactId?: string | null;
+  code?: string | null;
+  title?: string | null;
+  artifactType?: string | null;
+  status?: string | null;
+  explanation: string;
+  downstreamCount: number;
+  affected: SrsImpactedArtifact[];
+}
+
+export interface SrsImpactSummary {
+  new: number;
+  modified: number;
+  removed: number;
+  retired: number;
+  unchanged: number;
+  uncertain: number;
+  affectedArtifacts: number;
+  direct: number;
+  indirect: number;
+  approvedOrLater: number;
+  unaffectedDownstream: number;
+  traceLinks: number;
+  openNotices: number;
+}
+
+export interface SrsImpactGroupCount {
+  group: string;
+  direct: number;
+  indirect: number;
+  approvedOrLater: number;
+}
+
+export interface SrsVersionImpact {
+  versionId: string;
+  versionNumber: number;
+  documentId: string;
+  comparedAt?: string | null;
+  maxHops: number;
+  summary: SrsImpactSummary;
+  byGroup: SrsImpactGroupCount[];
+  requirements: SrsImpactRequirement[];
+}
+
+export type SrsIncrementalStepKind = 'UserStories' | 'AcceptanceCriteria' | 'TestCases';
+
+export interface SrsIncrementalStep {
+  key: string;
+  token: string;
+  kind: SrsIncrementalStepKind;
+  action: string;
+  requirementArtifactId: string;
+  requirementCode: string;
+  requirementCategory: 'new' | 'modified';
+  targetIds: string[];
+  targetCodes: string[];
+  description: string;
+  reason: string;
+  dependsOnEarlierStep: boolean;
+  aiCalls: number;
+}
+
+export interface SrsIncrementalPlan {
+  versionId: string;
+  versionNumber: number;
+  eligible: { changeId: string; artifactId: string; code: string; label: string; artifactType: string; category: 'new' | 'modified'; approvedVersion: number }[];
+  excluded: { changeId: string; label: string; artifactId?: string | null; code?: string | null; category: string; outcome: SrsChangeOutcome; reason: string }[];
+  steps: SrsIncrementalStep[];
+  leftUnchanged: { artifactId: string; code: string; artifactType: string; status: string; requirementCode: string; path: string; reason: string }[];
+  notForGeneration: number;
+  resultStatus: string;
+  notes: string[];
+}
+
+export interface SrsIncrementalStepResult {
+  stepKey: string;
+  outcome: 'created' | 'nothingCreated' | 'alreadyDone';
+  createdCodes: string[];
+  skippedDuplicates: number;
+  message: string;
+  plan: SrsIncrementalPlan;
+  /** A repeat of a request that already completed: its original result; nothing generated again. */
+  replayed?: boolean;
 }
 
 export interface OriginalDocumentInfo {
@@ -614,6 +960,8 @@ export interface TraceabilityRow {
   apiSpecifications: TraceRef[];
   implementationTasks: TraceRef[];
   testCases: TraceRef[];
+  /** A retired requirement keeps its row and links (history), marked so it is never read as active work. */
+  retired?: boolean;
 }
 
 // GET /api/ai/usage (Administrator) - mirrors AiUsageSnapshot: token usage the provider reported since this
@@ -1480,6 +1828,9 @@ export interface ReviewedRequirementSource {
   createdByUserId: string;
   createdAt: string;
   createdInStage?: number | null;
+  // 1 = a requirement document (every ordinary source); 2+ = a later SRS version of one (SrsVersionStatus).
+  versionNumber?: number;
+  versionStatus?: SrsVersionStatus | null;
 }
 
 /** TimelineEventKind on the server. */

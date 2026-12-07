@@ -11,6 +11,8 @@ export interface BulkTestPlan {
   alreadyCovered: number;
   /** Rejected requirements (never built on; the API refuses them too). */
   rejected: number;
+  /** Retired requirements (removed from a later SRS version; never built on). */
+  retired?: number;
   /** Requirements whose coverage could not be read (links unavailable), skipped so nothing is duplicated. */
   unknown: number;
 }
@@ -36,6 +38,10 @@ export function planBulkTestGeneration(
   for (const req of requirements) {
     if (req.status === ARTIFACT_STATUS.Rejected) {
       plan.rejected++;
+      continue;
+    }
+    if (req.status === ARTIFACT_STATUS.Retired) {
+      plan.retired = (plan.retired ?? 0) + 1;
       continue;
     }
     const counts = req.artifactType === ARTIFACT_TYPE_VALUES.FunctionalRequirement ? frTests : nfrTests;
@@ -134,6 +140,7 @@ export function skippedText(plan: BulkTestPlan): string {
   const parts: string[] = [];
   if (plan.alreadyCovered > 0) parts.push(`${plural(plan.alreadyCovered, 'requirement already has', 'requirements already have')} test cases`);
   if (plan.rejected > 0) parts.push(`${plural(plan.rejected, 'rejected requirement', 'rejected requirements')} skipped`);
+  if (plan.retired) parts.push(`${plural(plan.retired, 'retired requirement', 'retired requirements')} skipped`);
   if (plan.unknown > 0) parts.push(`${plural(plan.unknown, 'requirement', 'requirements')} skipped because existing test links could not be read`);
   return parts.join(' · ');
 }

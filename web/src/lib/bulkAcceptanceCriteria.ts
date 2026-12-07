@@ -8,7 +8,7 @@
 //   - a not-rejected acceptance criterion the SRS states (or an accepted AI suggestion) whose Covers IDs
 //     include one of the requirement's source IDs.
 // Existing criteria are never judged "incomplete" here and never topped up: the BA reviews them.
-import { ARTIFACT_STATUS, ARTIFACT_TYPE_VALUES } from '../api/types.ts';
+import { ARTIFACT_STATUS, ARTIFACT_TYPE_VALUES, isInactiveStatus } from '../api/types.ts';
 import type { ArtifactSummary, TraceabilityRow } from '../api/types.ts';
 import { countStates, type BulkProgress } from './bulkTestGeneration.ts';
 
@@ -29,6 +29,8 @@ export interface BulkCriteriaPlan {
   coveredBySourceCriteria: number;
   /** Rejected requirements (never built on). */
   rejected: number;
+  /** Retired requirements (removed from a later SRS version; never built on). */
+  retired?: number;
   /** Requirements whose links could not be read (matrix unavailable): skipped so nothing is duplicated. */
   unknown: number;
 }
@@ -43,7 +45,7 @@ const field = (data: Record<string, unknown>, camel: string) => data[camel] ?? d
 export function statedCoverage(artifacts: ArtifactSummary[]): Set<string> {
   const covered = new Set<string>();
   for (const a of artifacts) {
-    if (a.artifactType !== ARTIFACT_TYPE_VALUES.RequirementAcceptanceCriterion || a.status === ARTIFACT_STATUS.Rejected) continue;
+    if (a.artifactType !== ARTIFACT_TYPE_VALUES.RequirementAcceptanceCriterion || isInactiveStatus(a.status)) continue;
     for (const id of ids(field(a.data ?? {}, 'coversSourceIds'))) covered.add(id);
   }
   return covered;
@@ -80,6 +82,10 @@ export function planBulkCriteria(requirements: ArtifactSummary[], artifacts: Art
       plan.rejected++;
       continue;
     }
+    if (fr.status === ARTIFACT_STATUS.Retired) {
+      plan.retired = (plan.retired ?? 0) + 1;
+      continue;
+    }
     const row = rows?.get(fr.id);
     if (!row) {
       plan.unknown++;
@@ -94,7 +100,7 @@ export function planBulkCriteria(requirements: ArtifactSummary[], artifacts: Art
       continue;
     }
     // No criterion reaches this requirement, so none of its stories has one: each usable story is a target.
-    const usable = row.userStories.map((s) => stories.get(s.id)).filter((s): s is ArtifactSummary => !!s && s.status !== ARTIFACT_STATUS.Rejected);
+    const usable = row.userStories.map((s) => stories.get(s.id)).filter((s): s is ArtifactSummary => !!s && !isInactiveStatus(s.status));
     if (usable.length === 0) {
       plan.needsStory.push(fr);
       continue;
@@ -130,6 +136,7 @@ export function coverageText(plan: BulkCriteriaPlan): string {
   if (plan.coveredBySourceCriteria > 0) parts.push(`${plan.coveredBySourceCriteria} covered by acceptance criteria stated in the SRS`);
   if (plan.coveredByStoryCriteria > 0) parts.push(`${plan.coveredByStoryCriteria} with user-story acceptance criteria`);
   if (plan.rejected > 0) parts.push(`${plan.rejected} rejected`);
+  if (plan.retired) parts.push(`${plan.retired} retired`);
   return parts.join(' · ');
 }
 

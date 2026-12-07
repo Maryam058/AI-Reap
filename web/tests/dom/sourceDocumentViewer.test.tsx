@@ -257,6 +257,23 @@ describe('opening a source link', () => {
     expect(document.querySelector('.src-line-cited, mark')).toBeNull();
   });
 
+  // SRS versions: "View" opens a whole version (SrsVersionsPanel), not a passage - nothing to highlight, nothing "not located".
+  test('a whole document opens at its first page with nothing highlighted and no not-located warning', async () => {
+    api.getById.mockResolvedValue(source('pdf'));
+    const whole = ref({ label: 'Version 2', start: 0, sectionNumber: null, heading: 'SRS v2.pdf', line: 0, endLine: 0, anchor: '' });
+
+    const { unmount } = render(<SourceDocumentViewer reference={whole} purpose="Version 2 — SRS v2.pdf" wholeDocument onClose={() => {}} />);
+
+    await waitFor(() => expect(renderers.pdfRendered).toEqual([1]));
+    expect(screen.queryByText(/could not be located/)).toBeNull();
+    expect(document.querySelector('mark')).toBeNull();
+    unmount();
+
+    // Control: the same reference as a passage still says it could not be located.
+    render(<SourceDocumentViewer reference={whole} onClose={() => {}} />);
+    await screen.findByText(/“Version 2” could not be located in this source/);
+  });
+
   test('closing restores focus to the link and leaves the page where it was', async () => {
     api.getById.mockResolvedValue(source('pdf'));
     card(reason, [twelve]);

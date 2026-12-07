@@ -1,3 +1,4 @@
+using AiReap.Application.RequirementSources;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -76,6 +77,7 @@ public class AiChunkRunService : IAiChunkRunService
         var source = await _db.RequirementSources.AsNoTracking().FirstOrDefaultAsync(s => s.Id == requirementSourceId, cancellationToken)
             ?? throw new KeyNotFoundException($"RequirementSource {requirementSourceId} not found.");
         await _projectAccess.EnsureMemberAsync(source.ProjectId, cancellationToken);
+        SrsVersions.EnsureWholeSourceProcessingAllowed(source);
 
         if (await ActiveRunIdAsync(source.Id, operation, cancellationToken) is { } activeId)
         {

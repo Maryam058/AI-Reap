@@ -77,23 +77,41 @@ public class RequirementSourcesController : ControllerBase
     public async Task<ActionResult<RequirementSourceResponse>> Upload(
         Guid projectId, IFormFile file, CancellationToken cancellationToken, [FromServices] IOptions<OriginalDocumentOptions>? originalOptions = null)
     {
+        var (upload, refusal) = await ReadUploadAsync(file, originalOptions, cancellationToken);
+        if (refusal is not null)
+        {
+            return refusal;
+        }
+
+        var created = await _sources.CreateFromUploadAsync(projectId, file.FileName, upload!.Text, upload.Original, cancellationToken);
+
+        return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
+    }
+
+    private sealed record ReadUpload(string Text, OriginalDocumentUpload? Original);
+
+    // The checks every requirement-document upload passes: not empty, within OriginalDocuments:MaxUploadBytes, a
+    // supported type whose content is what its name says (InvalidDocumentException), and some extractable text.
+    private async Task<(ReadUpload? Upload, ActionResult? Refusal)> ReadUploadAsync(
+        IFormFile file, IOptions<OriginalDocumentOptions>? originalOptions, CancellationToken cancellationToken)
+    {
         if (file.Length == 0)
         {
-            return BadRequest("File is empty.");
+            return (null, BadRequest("File is empty."));
         }
 
         var maxBytes = (originalOptions?.Value ?? new OriginalDocumentOptions()).MaxUploadBytes;
         if (file.Length > maxBytes)
         {
-            return Problem(
+            return (null, Problem(
                 statusCode: StatusCodes.Status413PayloadTooLarge,
                 title: "File too large.",
-                detail: $"Uploads are limited to {maxBytes / (1024.0 * 1024.0):0.#} MB.");
+                detail: $"Uploads are limited to {maxBytes / (1024.0 * 1024.0):0.#} MB."));
         }
 
         if (!_textExtractor.CanExtract(file.FileName))
         {
-            return BadRequest("Only .txt, .pdf, and .docx uploads are supported.");
+            return (null, BadRequest("Only .txt, .pdf, and .docx uploads are supported."));
         }
 
         var content = new byte[file.Length];
@@ -109,18 +127,135 @@ public class RequirementSourcesController : ControllerBase
         }
         catch (InvalidDocumentException ex)
         {
-            return BadRequest(ex.Message);
+            return (null, BadRequest(ex.Message));
         }
 
         if (string.IsNullOrWhiteSpace(extracted.Text))
         {
-            return BadRequest("No extractable text was found in this file (a scanned/image-only PDF is not supported).");
+            return (null, BadRequest("No extractable text was found in this file (a scanned/image-only PDF is not supported)."));
         }
 
         var original = extracted.Format is null ? null : new OriginalDocumentUpload(content, extracted.Format, extracted.PageLineStarts);
-        var created = await _sources.CreateFromUploadAsync(projectId, file.FileName, extracted.Text, original, cancellationToken);
+        return (new ReadUpload(extracted.Text, original), null);
+    }
 
-        return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
+    // SRS versions — the document the source belongs to (its version-1 source and every later version), with each
+    // version's file, uploader, date, processing status and which one is current. Membership and the raw-source
+    // rule (S2) as for the source itself; another project's source is a plain 404.
+    [HttpGet("api/requirement-sources/{id:guid}/versions")]
+    public async Task<ActionResult<SrsDocumentVersionsResponse>> GetVersions(
+        Guid id, [FromServices] ISrsVersionService versions, CancellationToken cancellationToken)
+    {
+        var document = await versions.GetVersionsAsync(id, cancellationToken);
+        return document is null ? NotFound() : Ok(document);
+    }
+
+    // A new version of the SRS document the source belongs to. Checked as any upload is (ReadUploadAsync), then
+    // refused (409) when it is an existing version's file or text, or another version is still waiting to be
+    // processed. Earlier versions are never changed. The new version is Uploaded - not current - until processed.
+    [HttpPost("api/requirement-sources/{id:guid}/versions")]
+    [Authorize(Roles = WriterRoles)]
+    [UploadSizeLimit]
+    public async Task<ActionResult<SrsDocumentVersionsResponse>> UploadVersion(
+        Guid id, IFormFile file, [FromServices] ISrsVersionService versions, CancellationToken cancellationToken,
+        [FromServices] IOptions<OriginalDocumentOptions>? originalOptions = null)
+    {
+        if (await versions.GetVersionsAsync(id, cancellationToken) is null)
+        {
+            return NotFound(); // before reading the file: a missing or other-project source is a plain 404
+        }
+
+        var (upload, refusal) = await ReadUploadAsync(file, originalOptions, cancellationToken);
+        if (refusal is not null)
+        {
+            return refusal;
+        }
+
+        var document = await versions.UploadVersionAsync(id, file.FileName, upload!.Text, upload.Original, cancellationToken);
+        return CreatedAtAction(nameof(GetVersions), new { id = document.DocumentId }, document);
+    }
+
+    // Phase 2 (ADR-004): extracts the later version into staging and compares it with the project's requirements. Creates
+    // no artifact and changes none. 409 when the version cannot be claimed (already being compared, compared, withdrawn,
+    // or claimed by another request at the same moment) - never retried.
+    [HttpPost("api/requirement-sources/{id:guid}/process-version")]
+    [Authorize(Roles = WriterRoles)]
+    public async Task<ActionResult<SrsComparisonResponse>> ProcessVersion(
+        Guid id, [FromServices] ISrsVersionProcessingService processing, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await processing.ProcessAsync(id, cancellationToken));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound();
+        }
+    }
+
+    // The stored comparison of a later version (read-only, no AI call): its status, what was extracted, and every change.
+    [HttpGet("api/requirement-sources/{id:guid}/comparison")]
+    public async Task<ActionResult<SrsComparisonResponse>> GetComparison(
+        Guid id, [FromServices] ISrsVersionProcessingService processing, CancellationToken cancellationToken)
+    {
+        var comparison = await processing.GetComparisonAsync(id, cancellationToken);
+        return comparison is null ? NotFound() : Ok(comparison);
+    }
+
+    // Phase 3 (ADR-004): one decision on one change of a compared version - accept, reject or request a modification
+    // (Business Analyst / Administrator), or approve or reject a proposed retirement (Reviewer / Business Analyst /
+    // Administrator, never the proposer or the requirement's author). The effect goes through the normal workflow: a draft,
+    // a revision under review, an ID recorded, or a retirement. 409 when the change is not open for that decision, was
+    // decided at the same moment, or its requirement changed since the comparison. A repeated RequestId is answered with
+    // the decision it already made (Replayed), never decided twice.
+    [HttpPost("api/requirement-sources/{id:guid}/changes/{changeId:guid}/decision")]
+    [Authorize(Roles = ReviewerRoles)]
+    public async Task<ActionResult<SrsChangeDecisionResult>> DecideChange(
+        Guid id, Guid changeId, SrsChangeDecisionRequest request, [FromServices] ISrsChangeReviewService review, CancellationToken cancellationToken)
+    {
+        var result = await review.DecideAsync(id, changeId, request, cancellationToken);
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    // Phase 4 (ADR-004): the downstream impact of a compared version's changes - direct and indirect, with the path and the
+    // reason for each affected artifact. Read-only: nothing is modified because it appears here; no AI call.
+    [HttpGet("api/requirement-sources/{id:guid}/impact")]
+    public async Task<ActionResult<SrsVersionImpactResponse>> GetVersionImpact(
+        Guid id, [FromServices] ISrsVersionImpactService impact, CancellationToken cancellationToken)
+    {
+        var result = await impact.GetImpactAsync(id, cancellationToken);
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    // Phase 4: the preview of incremental generation for a compared version - what would be created for approved new and
+    // modified requirements, what is left alone and why. Read-only; no AI call.
+    [HttpGet("api/requirement-sources/{id:guid}/incremental-generation")]
+    public async Task<ActionResult<SrsIncrementalPlan>> PreviewIncrementalGeneration(
+        Guid id, [FromServices] ISrsIncrementalGenerationService generation, CancellationToken cancellationToken)
+    {
+        var plan = await generation.PreviewAsync(id, cancellationToken);
+        return plan is null ? NotFound() : Ok(plan);
+    }
+
+    // Phase 4: runs one confirmed step of the previewed plan (Business Analyst / Administrator). A completed step is answered
+    // "alreadyDone" without an AI call; a step whose requirement changed since the preview, or is no longer eligible, is 409.
+    [HttpPost("api/requirement-sources/{id:guid}/incremental-generation/steps")]
+    [Authorize(Roles = WriterRoles)]
+    public async Task<ActionResult<SrsIncrementalStepResult>> RunIncrementalGenerationStep(
+        Guid id, SrsIncrementalStepRequest request, [FromServices] ISrsIncrementalGenerationService generation, CancellationToken cancellationToken)
+    {
+        var result = await generation.ExecuteStepAsync(id, request, cancellationToken);
+        return result is null ? NotFound() : Ok(result);
+    }
+
+    // Withdraws a later version that is waiting to be processed or whose processing failed. Kept for the history.
+    [HttpPost("api/requirement-sources/{id:guid}/withdraw-version")]
+    [Authorize(Roles = WriterRoles)]
+    public async Task<ActionResult<SrsDocumentVersionsResponse>> WithdrawVersion(
+        Guid id, WithdrawSrsVersionRequest? request, [FromServices] ISrsVersionService versions, CancellationToken cancellationToken)
+    {
+        var document = await versions.WithdrawAsync(id, request?.Reason, cancellationToken);
+        return document is null ? NotFound() : Ok(document);
     }
 
     // The original PDF/DOCX of a source uploaded before originals were kept, offered again so the source

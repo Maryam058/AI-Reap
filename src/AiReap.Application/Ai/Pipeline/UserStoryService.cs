@@ -1,3 +1,4 @@
+using AiReap.Application.RequirementSources;
 using System.Text.Json;
 using AiReap.Application.Artifacts;
 using AiReap.Application.Artifacts.Payloads;
@@ -13,6 +14,10 @@ namespace AiReap.Application.Ai.Pipeline;
 public class UserStoryService : IUserStoryService
 {
     private const string StoryPromptTemplateVersion = "UserStoryGeneration-v3";
+
+    // ADR-004 phase 4: v3's system prompt unchanged; the user prompt names one requirement (its code, title, source IDs and
+    // the words the source states it in) instead of the whole source, and every story is linked to that requirement.
+    private const string IncrementalStoryPromptTemplateVersion = "UserStoryGeneration-v3-incremental-v1";
     // UserStoryGeneration-v3 (A4b Phase 4) = UserStoryGeneration-v2 plus each listed FR's source IDs (BuildFunctionalRequirementBlock)
     // and the rule that raw-text IDs are document IDs, not citation codes; an FR without source IDs keeps its line.
 
@@ -113,6 +118,7 @@ public class UserStoryService : IUserStoryService
         var source = await _db.RequirementSources.FirstOrDefaultAsync(s => s.Id == requirementSourceId, cancellationToken)
             ?? throw new KeyNotFoundException($"RequirementSource {requirementSourceId} not found.");
         await _projectAccess.EnsureMemberAsync(source.ProjectId, cancellationToken);
+        SrsVersions.EnsureWholeSourceProcessingAllowed(source);
         await GenerationInputs.EnsureNotAllRejectedAsync(_db, requirementSourceId, "generate user stories from", cancellationToken);
 
         var functionalRequirements = await GenerationSupport.LoadGenerationInputsAsync(
@@ -139,11 +145,75 @@ public class UserStoryService : IUserStoryService
         return new GeneratedArtifacts(storyArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList(), skipped);
     }
 
+    public async Task<IReadOnlyList<ArtifactResponse>?> GenerateStoriesForRequirementAsync(
+        Guid functionalRequirementId, CancellationToken cancellationToken = default)
+    {
+        var fr = await _db.Artifacts.FirstOrDefaultAsync(a => a.Id == functionalRequirementId, cancellationToken);
+        if (fr is null || fr.ArtifactType != ArtifactType.FunctionalRequirement)
+        {
+            return null;
+        }
+
+        await _projectAccess.EnsureMemberAsync(fr.ProjectId, cancellationToken);
+        if (!GenerationInputs.IsEligible(fr))
+        {
+            throw new ConflictException($"{fr.Code} is {fr.Status.ToString().ToLowerInvariant()}, so user stories are not generated for it.");
+        }
+
+        var source = fr.RequirementSourceId is { } sourceId
+            ? await _db.RequirementSources.FirstOrDefaultAsync(s => s.Id == sourceId, cancellationToken)
+            : null;
+        if (source is null)
+        {
+            throw new ConflictException($"{fr.Code} has no requirement source, so its stories cannot be traced to a document.");
+        }
+
+        SrsVersions.EnsureWholeSourceProcessingAllowed(source);
+
+        // Only if missing: checked again here (the caller planned it moments ago), before any AI call.
+        if (await HasStoryAsync(fr.Id, cancellationToken))
+        {
+            _logger.LogInformation("UserStoryGeneration for {Input}: skipped, the requirement already has a user story.", fr.Id);
+            return new GeneratedArtifacts([], 0);
+        }
+
+        var stated = FunctionalRequirementContext.Read(fr);
+        var context = await ClarificationContextBuilder.BuildAsync(_db, source.Id, cancellationToken);
+        var userPrompt =
+            "Write user stories only for the one functional requirement listed below. Every story must cite it.\n" +
+            (string.IsNullOrWhiteSpace(stated.OriginalText) ? string.Empty : $"\nThe requirement as the source states it:\n{stated.OriginalText}\n") +
+            context + GenerationSupport.BuildFunctionalRequirementBlock([fr]);
+
+        var (rawResponse, parsed) = await GenerationSupport.CallAiAndParseLosslessAsync<StoryAiResponse>(
+            _chatClient, _logger, "UserStoryGeneration", fr.Id.ToString(), StorySystemPrompt, userPrompt, cancellationToken,
+            knownArtifactCodes: [fr.Code]);
+
+        var storyArtifacts = new List<Artifact>();
+        var skipped = 0;
+        await ArtifactPersistence.SaveAsync(_db, async ct =>
+            (storyArtifacts, skipped) = await PrepareStoriesAsync(source, parsed, [fr], rawResponse, ct, onlyFor: fr), cancellationToken);
+
+        LogSkipped("UserStoryGeneration", fr.Id, storyArtifacts.Count, skipped);
+        return new GeneratedArtifacts(storyArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList(), skipped);
+    }
+
+    // A user story (not rejected or retired) derived from the requirement.
+    private async Task<bool> HasStoryAsync(Guid functionalRequirementId, CancellationToken cancellationToken)
+    {
+        var children = await _db.ArtifactRelationships
+            .Where(r => r.TargetArtifactId == functionalRequirementId && r.RelationshipType == RelationshipType.DerivedFrom)
+            .Select(r => r.SourceArtifactId)
+            .ToListAsync(cancellationToken);
+        return await _db.Artifacts.AnyAsync(a => children.Contains(a.Id) && a.ArtifactType == ArtifactType.UserStory
+                                                 && a.Status != ArtifactStatus.Rejected && a.Status != ArtifactStatus.Retired, cancellationToken);
+    }
+
     // The stories of the response not already saved for the source, added to the context with their
-    // versions, fingerprints, links and audit rows - not saved here.
+    // versions, fingerprints, links and audit rows - not saved here. onlyFor (incremental generation): every story is
+    // linked to that one requirement, whatever it cited.
     private async Task<(List<Artifact> Created, int Skipped)> PrepareStoriesAsync(
         RequirementSource source, StoryAiResponse parsed, IReadOnlyList<Artifact> functionalRequirements, string rawResponse,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Artifact? onlyFor = null)
     {
         var now = DateTime.UtcNow;
         var existing = await ArtifactFingerprints.ExistingAsync(_db, source.Id, [ArtifactType.UserStory], cancellationToken);
@@ -195,7 +265,7 @@ public class UserStoryService : IUserStoryService
             });
             _db.ArtifactFingerprints.Add(ArtifactFingerprints.Record(artifact, fresh[i].Fingerprint, now));
 
-            foreach (var relatedFr in GenerationSupport.ResolveCited(item.RelatedRequirementCodes, functionalRequirements))
+            foreach (var relatedFr in onlyFor is not null ? [onlyFor] : GenerationSupport.ResolveCited(item.RelatedRequirementCodes, functionalRequirements))
             {
                 relationships.Add(new ArtifactRelationship
                 {
@@ -216,8 +286,8 @@ public class UserStoryService : IUserStoryService
         }
 
         GenerationSupport.AddExecutions(
-            _db, source.ProjectId, "UserStoryGeneration", StoryPromptTemplateVersion, _currentUser.UserId,
-            _chatClient.ModelName, source.Id.ToString(), rawResponse, now,
+            _db, source.ProjectId, "UserStoryGeneration", onlyFor is null ? StoryPromptTemplateVersion : IncrementalStoryPromptTemplateVersion,
+            _currentUser.UserId, _chatClient.ModelName, onlyFor?.Id.ToString() ?? source.Id.ToString(), rawResponse, now,
             storyArtifacts.Select(a => a.Id).ToList());
 
         return (storyArtifacts, skipped);
@@ -325,7 +395,7 @@ public class UserStoryService : IUserStoryService
         }
 
         var candidates = await _db.Artifacts
-            .Where(a => a.ProjectId == projectId && a.ArtifactType == ArtifactType.RequirementAcceptanceCriterion && a.Status != ArtifactStatus.Rejected)
+            .Where(a => a.ProjectId == projectId && a.ArtifactType == ArtifactType.RequirementAcceptanceCriterion && a.Status != ArtifactStatus.Rejected && a.Status != ArtifactStatus.Retired)
             .ToListAsync(cancellationToken);
         return candidates
             .Where(a => FunctionalRequirementContext.ReadStated(a).CoversSourceIds.Any(id => frSourceIds.Contains(id.Trim())))

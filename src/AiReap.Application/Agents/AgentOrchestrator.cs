@@ -1,3 +1,4 @@
+using AiReap.Application.RequirementSources;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AiReap.Application.Common;
@@ -39,6 +40,7 @@ public class AgentOrchestrator : IAgentOrchestrator
         var source = await _db.RequirementSources.FirstOrDefaultAsync(s => s.Id == requirementSourceId, cancellationToken)
             ?? throw new KeyNotFoundException($"RequirementSource {requirementSourceId} not found.");
         await _projectAccess.EnsureMemberAsync(source.ProjectId, cancellationToken);
+        SrsVersions.EnsureWholeSourceProcessingAllowed(source);
 
         if (await HasActiveRunAsync(requirementSourceId, cancellationToken))
         {

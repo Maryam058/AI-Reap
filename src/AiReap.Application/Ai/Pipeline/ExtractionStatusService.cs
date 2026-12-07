@@ -3,6 +3,7 @@ using AiReap.Application.Artifacts;
 using AiReap.Application.Artifacts.Payloads;
 using AiReap.Application.Common;
 using AiReap.Application.Persistence;
+using AiReap.Domain.Common;
 using AiReap.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -128,9 +129,9 @@ public class ExtractionStatusService : IExtractionStatusService
         var requirements = artifacts.Where(a => a.ArtifactType is ArtifactType.FunctionalRequirement or ArtifactType.NonFunctionalRequirement
             or ArtifactType.RequirementAcceptanceCriterion).ToList();
 
-        // Extracted = saved from the source (or an answered clarification), not an accepted suggestion, not rejected.
+        // Extracted = saved from the source (or an answered clarification), not an accepted suggestion, not rejected or retired.
         var extracted = requirements
-            .Where(a => a.Status != ArtifactStatus.Rejected)
+            .Where(a => !ArtifactStatusTransitions.IsInactive(a.Status))
             .Select(a => (Artifact: a, Provenance: Read(a.DataJson)))
             .Where(x => x.Provenance.Provenance != RequirementProvenanceFields.AcceptedSuggestion)
             .ToList();
@@ -156,7 +157,7 @@ public class ExtractionStatusService : IExtractionStatusService
         var pending = suggestions.Where(s => s.Artifact.Status == ArtifactStatus.AiGenerated && s.Payload.CoveredBy.Count == 0).ToList();
 
         var questions = await ClarificationVisibility.FilterAsync(_db,
-            artifacts.Where(a => a.ArtifactType == ArtifactType.ClarificationQuestion && a.Status != ArtifactStatus.Rejected).ToList(), cancellationToken);
+            artifacts.Where(a => a.ArtifactType == ArtifactType.ClarificationQuestion && !ArtifactStatusTransitions.IsInactive(a.Status)).ToList(), cancellationToken);
         var openQuestions = questions.Count(q =>
         {
             var payload = Deserialize<ClarificationQuestionPayload>(q.DataJson);
@@ -201,7 +202,9 @@ public class ExtractionStatusService : IExtractionStatusService
             lastGeneration?.Timestamp,
             lastGeneration?.PromptTemplateVersion,
             analysisDone,
-            AutoExtract: analysisDone && state == ExtractionStatus.NotStarted && !string.IsNullOrWhiteSpace(source.RawText),
+            // Never for a later SRS version: it is processed by the version workflow, never extracted on its own.
+            AutoExtract: analysisDone && state == ExtractionStatus.NotStarted && !string.IsNullOrWhiteSpace(source.RawText)
+                && !AiReap.Application.RequirementSources.SrsVersions.IsLaterVersion(source),
             Present: new ExtractionKindCounts(inventory.FunctionalCount, inventory.NonFunctionalCount, inventory.AcceptanceCriterionCount),
             Extracted: new ExtractionKindCounts(
                 extracted.Count(x => x.Artifact.ArtifactType == ArtifactType.FunctionalRequirement),

@@ -6093,3 +6093,717 @@ a.btn-ghost {
   border-left: 3px solid var(--success);
   font-weight: 500;
 }
+
+/* SRS document & versions (SrsVersionsPanel). Theme tokens only, so light and dark follow the palette. */
+.srs-versions {
+  border-left-color: var(--approved);
+}
+
+.srs-versions-summary {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.srs-versions-body {
+  margin-top: 0.75rem;
+}
+
+.srs-versions-intro,
+.srs-versions-blocked {
+  margin: 0 0 0.85rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.srs-versions-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.srs-version-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.srs-version {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.srs-version.is-current {
+  border-color: var(--approved);
+  box-shadow: inset 3px 0 0 var(--approved);
+}
+
+.srs-version-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.srs-version-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.3rem;
+}
+
+.srs-version-number {
+  font-weight: 650;
+  color: var(--text);
+}
+
+.srs-version-file {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+.srs-version-filename {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.srs-version-meta {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.srs-version-main > .srs-version-meta {
+  white-space: normal;
+  margin-top: 0.2rem;
+}
+
+.srs-version-status-note {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.srs-version-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  flex: 0 0 auto;
+}
+
+.srs-version-upload {
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+}
+
+.srs-version-upload h4 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 720px) {
+  .srs-version {
+    flex-direction: column;
+    align-items: stretch; /* the card's width, so a long file name ellipsises instead of widening the card */
+    gap: 0.6rem;
+  }
+
+  .srs-version-file {
+    flex-wrap: wrap;
+  }
+
+  .srs-version-filename {
+    flex: 1 1 0;
+  }
+
+  .srs-version-actions {
+    justify-content: flex-start;
+  }
+}
+
+/* SRS comparison (SrsComparisonPanel, phase 2): read-only proposals. Theme tokens only. */
+.srs-comparison {
+  margin: 0 0 1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+}
+
+.srs-comparison-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin-bottom: 0.5rem;
+}
+
+.srs-comparison-head h4 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.srs-comparison-notice {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0 0 0.75rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.srs-comparison-notice svg {
+  flex: 0 0 auto;
+  margin-top: 0.15rem;
+  color: var(--muted);
+}
+
+.srs-comparison-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.25rem 0 0.85rem;
+}
+
+.srs-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.srs-filter:hover {
+  background: var(--surface-hover);
+}
+
+.srs-filter.active {
+  border-color: var(--approved);
+  box-shadow: inset 0 0 0 1px var(--approved);
+  font-weight: 600;
+}
+
+.srs-filter-count {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.srs-change-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.srs-change {
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.srs-change-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.srs-change-id {
+  font-weight: 650;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.srs-change-title {
+  margin: 0.35rem 0 0;
+  font-size: 0.875rem;
+  color: var(--text);
+}
+
+.srs-change-texts {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.6rem;
+  margin-top: 0.55rem;
+}
+
+.srs-change-texts.two {
+  grid-template-columns: 1fr 1fr;
+}
+
+.srs-change-text {
+  min-width: 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--surface-sunken);
+}
+
+.srs-change-text p {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.srs-change-why {
+  margin: 0.5rem 0 0.2rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.srs-change .srs-version-meta {
+  white-space: normal;
+}
+
+@media (max-width: 720px) {
+  .srs-change-texts.two {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ADR-004 phase 3 - the BA review of a compared version's changes. */
+.srs-change-outcome {
+  margin-left: auto;
+}
+
+.srs-change-result {
+  margin: 0.35rem 0 0;
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
+.srs-decision-history {
+  margin: 0.5rem 0 0;
+  padding: 0.45rem 0.6rem 0.45rem 1.4rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.srs-decision-what {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.srs-decision-comment {
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.srs-change-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.srs-decision-form {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  min-width: 0;
+}
+
+.srs-decision-form textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+}
+
+.srs-decision-choice {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 0.85rem;
+}
+
+.srs-decision-choice label {
+  display: flex;
+  gap: 0.4rem;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.srs-version-review {
+  font-weight: 500;
+}
+
+.trace-table tr.is-retired th,
+.trace-table tr.is-retired td {
+  color: var(--muted);
+}
+
+.trace-retired {
+  margin-left: 0.4rem;
+}
+
+@media (max-width: 720px) {
+  .srs-change-outcome {
+    margin-left: 0;
+  }
+}
+
+/* ---- SRS version impact and incremental generation (ADR-004 phase 4) ---- */
+
+.srs-version-blocked {
+  margin-top: 0.55rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--warning);
+  border-left-width: 3px;
+  border-radius: var(--radius-md);
+  background: var(--warning-soft);
+  font-size: 0.85rem;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.srs-version-blocked p {
+  margin: 0;
+  display: flex;
+  gap: 0.4rem;
+  align-items: flex-start;
+  line-height: 1.45;
+}
+
+.srs-version-blocked p svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--warning-strong);
+}
+
+.srs-version-blocked details {
+  margin-top: 0.4rem;
+}
+
+.srs-version-blocked summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--warning-strong);
+}
+
+.srs-version-blocked ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.srs-blocker-who {
+  font-weight: 600;
+  margin-right: 0.25rem;
+}
+
+.srs-blocker-who::after {
+  content: ':';
+}
+
+.srs-impact {
+  margin-top: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.srs-impact-tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.35rem 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+.srs-impact-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 0.8rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.srs-impact-tab:hover {
+  color: var(--text);
+}
+
+.srs-impact-tab.is-active {
+  color: var(--text);
+  border-bottom-color: var(--primary);
+}
+
+.srs-impact-tab:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.srs-impact-body {
+  padding: 0.85rem 0.9rem 1rem;
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.srs-impact-headline {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.srs-impact-meta {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.srs-impact-groups {
+  width: 100%;
+  max-width: 34rem;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.srs-impact-groups th,
+.srs-impact-groups td {
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.srs-impact-groups td {
+  font-variant-numeric: tabular-nums;
+}
+
+.srs-impact-groups thead th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.srs-impact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.srs-impact-row {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.srs-impact-row.is-no-effect {
+  background: var(--surface-sunken);
+}
+
+.srs-impact-row-head,
+.srs-impact-artifact-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.srs-impact-label,
+.srs-impact-code {
+  font-weight: 650;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.srs-impact-title {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.srs-impact-explanation {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.srs-impact-affected {
+  margin-top: 0.4rem;
+}
+
+.srs-impact-affected summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.srs-impact-affected ul {
+  list-style: none;
+  margin: 0.45rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.srs-impact-artifact {
+  padding: 0.5rem 0.65rem;
+  border-left: 3px solid var(--border-strong);
+  background: var(--surface-sunken);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  font-size: 0.85rem;
+  min-width: 0;
+}
+
+.srs-impact-group,
+.srs-impact-status {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.srs-impact-path {
+  margin-top: 0.25rem;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.srs-impact-reason {
+  margin-top: 0.2rem;
+  color: var(--text);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.srs-gen-steps {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.srs-gen-steps legend {
+  padding: 0 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.srs-gen-step {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  font-size: 0.875rem;
+  min-width: 0;
+}
+
+.srs-gen-step input {
+  margin-top: 0.25rem;
+  flex: none;
+}
+
+.srs-gen-step-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.srs-gen-step-reason {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.srs-gen-empty {
+  margin: 0;
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.srs-gen-notes {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  display: grid;
+  gap: 0.2rem;
+}
+
+.srs-gen-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.srs-gen-run {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}

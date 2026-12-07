@@ -157,7 +157,9 @@ public record ArtifactWorkSummary(WorkOutcome Outcome, int VersionNumber, string
 public record ReviewedArtifactLink(Guid RelatedArtifactId, string Code, ArtifactType ArtifactType, RelationshipType RelationshipType, bool IsOutgoing);
 
 // FileName is withheld from callers who may not read raw sources (ArtifactVisibility.CanReadRawSources).
-public record ReviewedRequirementSource(Guid Id, RequirementSourceType SourceType, string? FileName, string CreatedByUserId, DateTime CreatedAt, ProjectStatus? CreatedInStage);
+// VersionNumber 1 = a requirement document (every ordinary source); 2+ = a later version of one, with its processing status.
+public record ReviewedRequirementSource(Guid Id, RequirementSourceType SourceType, string? FileName, string CreatedByUserId, DateTime CreatedAt, ProjectStatus? CreatedInStage,
+    int VersionNumber = 1, SrsVersionStatus? VersionStatus = null);
 
 public enum TimelineEventKind
 {

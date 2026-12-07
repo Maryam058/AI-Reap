@@ -38,6 +38,10 @@ public sealed class InMemoryAiReapDb : IAiReapDbContext
     public DbSet<ArtifactFingerprint> ArtifactFingerprints { get; } = new InMemoryDbSet<ArtifactFingerprint>();
     public DbSet<AiChunkRun> AiChunkRuns { get; } = new InMemoryDbSet<AiChunkRun>();
     public DbSet<AiChunkRunPart> AiChunkRunParts { get; } = new InMemoryDbSet<AiChunkRunPart>();
+    public DbSet<SrsStagedRequirement> SrsStagedRequirements { get; } = new InMemoryDbSet<SrsStagedRequirement>();
+    public DbSet<SrsRequirementChange> SrsRequirementChanges { get; } = new InMemoryDbSet<SrsRequirementChange>();
+    public DbSet<SrsChangeDecision> SrsChangeDecisions { get; } = new InMemoryDbSet<SrsChangeDecision>();
+    public DbSet<IdempotencyRecord> IdempotencyRecords { get; } = new InMemoryDbSet<IdempotencyRecord>();
 
     public int SaveCount { get; private set; }
 

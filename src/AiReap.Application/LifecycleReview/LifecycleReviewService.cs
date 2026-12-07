@@ -115,7 +115,7 @@ public partial class LifecycleReviewService : ILifecycleReviewService
         var sources = await _db.RequirementSources.AsNoTracking()
             .Where(s => s.ProjectId == projectId)
             .OrderBy(s => s.CreatedAt)
-            .Select(s => new { s.Id, s.SourceType, s.OriginalFileName, s.CreatedByUserId, s.CreatedAt })
+            .Select(s => new { s.Id, s.SourceType, s.OriginalFileName, s.CreatedByUserId, s.CreatedAt, s.VersionNumber, s.ProcessingStatus })
             .ToListAsync(cancellationToken);
 
         var matrix = await _traceability.GetMatrixAsync(projectId, cancellationToken);
@@ -230,7 +230,8 @@ public partial class LifecycleReviewService : ILifecycleReviewService
                 stageWork.Count(w => w.Outcome == WorkOutcome.TestPassed),
                 stageWork.Count(w => w.Outcome == WorkOutcome.TestFailed),
                 stageWork.Count(w => w.Outcome == WorkOutcome.TestBlocked),
-                sources.Count(s => In(s.CreatedAt)),
+                // New requirement documents only: a later SRS version is listed (and on the timeline) but is not a new source.
+                sources.Count(s => s.VersionNumber == null && In(s.CreatedAt)),
                 touched);
 
             var transitions = history
@@ -275,7 +276,8 @@ public partial class LifecycleReviewService : ILifecycleReviewService
 
         var canReadSources = _currentUser.CanReadRawSources();
         var reviewedSources = sources
-            .Select(s => new ReviewedRequirementSource(s.Id, s.SourceType, canReadSources ? s.OriginalFileName : null, s.CreatedByUserId, s.CreatedAt, StageAt(s.CreatedAt)))
+            .Select(s => new ReviewedRequirementSource(s.Id, s.SourceType, canReadSources ? s.OriginalFileName : null, s.CreatedByUserId, s.CreatedAt, StageAt(s.CreatedAt),
+                s.VersionNumber ?? 1, s.ProcessingStatus))
             .ToList();
 
         // ---- timeline ---------------------------------------------------------------------------
@@ -331,7 +333,9 @@ public partial class LifecycleReviewService : ILifecycleReviewService
 
         foreach (var s in reviewedSources)
         {
-            Add(s.CreatedAt, TimelineEventKind.RequirementSourceAdded, "Requirement source added",
+            // A later SRS version is an upload of the same document, not a new source.
+            Add(s.CreatedAt, TimelineEventKind.RequirementSourceAdded,
+                s.VersionNumber > 1 ? $"SRS version {s.VersionNumber} uploaded" : "Requirement source added",
                 s.FileName ?? s.SourceType.ToString(), s.CreatedByUserId, null);
         }
 

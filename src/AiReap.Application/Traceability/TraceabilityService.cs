@@ -1,6 +1,7 @@
 using AiReap.Application.Artifacts;
 using AiReap.Application.Common;
 using AiReap.Application.Persistence;
+using AiReap.Domain.Common;
 using AiReap.Domain.Entities;
 using AiReap.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -79,7 +80,8 @@ public class TraceabilityService : ITraceabilityService
                 dataEntities.Select(ToRef).ToList(),
                 apiSpecs.Select(ToRef).ToList(),
                 tasks.Select(ToRef).ToList(),
-                testCases.Select(ToRef).ToList()));
+                testCases.Select(ToRef).ToList(),
+                fr.Status == ArtifactStatus.Retired));
         }
 
         return rows;
@@ -109,7 +111,7 @@ public class TraceabilityService : ITraceabilityService
             .Select(a => new { a.Id, a.ArtifactType, a.Status })
             .ToDictionaryAsync(a => a.Id, a => (a.ArtifactType, a.Status), cancellationToken);
         var visible = await _db.Artifacts.VisibleTo(_currentUser).AsNoTracking()
-            .Where(a => a.ProjectId == projectId && a.Status != ArtifactStatus.Rejected)
+            .Where(a => a.ProjectId == projectId && a.Status != ArtifactStatus.Rejected && a.Status != ArtifactStatus.Retired)
             .ToListAsync(cancellationToken);
         var ids = types.Keys.ToList();
         var relationships = await _db.ArtifactRelationships.AsNoTracking()
@@ -118,7 +120,7 @@ public class TraceabilityService : ITraceabilityService
             .ToListAsync(cancellationToken);
 
         bool Live(Guid id, ArtifactType[] allowed) =>
-            types.TryGetValue(id, out var t) && t.Status != ArtifactStatus.Rejected && allowed.Contains(t.ArtifactType);
+            types.TryGetValue(id, out var t) && !ArtifactStatusTransitions.IsInactive(t.Status) && allowed.Contains(t.ArtifactType);
 
         var bySource = relationships.ToLookup(r => r.SourceArtifactId);
         var byTarget = relationships.ToLookup(r => r.TargetArtifactId);
@@ -145,7 +147,7 @@ public class TraceabilityService : ITraceabilityService
         var nfrs = visible.Where(a => a.ArtifactType == ArtifactType.NonFunctionalRequirement).OrderBy(a => a.Code).ToList();
         bool Downstream(RelationshipType type, Guid other) =>
             type is not (RelationshipType.ConflictsWith or RelationshipType.DuplicateOf or RelationshipType.DependsOn)
-            && types.TryGetValue(other, out var t) && t.Status != ArtifactStatus.Rejected
+            && types.TryGetValue(other, out var t) && !ArtifactStatusTransitions.IsInactive(t.Status)
             && t.ArtifactType is not (ArtifactType.BusinessObjective or ArtifactType.FunctionalRequirement or ArtifactType.NonFunctionalRequirement);
         var referenced = nfrs
             .Where(n => bySource[n.Id].Any(r => Downstream(r.RelationshipType, r.TargetArtifactId))
@@ -191,6 +193,11 @@ public class TraceabilityService : ITraceabilityService
             throw new ConflictException($"{artifact.Code} has been rejected; rework it before linking it.");
         }
 
+        if (artifact.Status == ArtifactStatus.Retired)
+        {
+            throw new ConflictException($"{artifact.Code} is retired; nothing new is linked to it. Its existing links are kept.");
+        }
+
         var target = await _db.Artifacts.VisibleTo(_currentUser)
             .FirstOrDefaultAsync(a => a.Id == targetArtifactId && a.ProjectId == artifact.ProjectId, cancellationToken)
             ?? throw new RequestValidationException("The artifact to link to was not found in this project.");
@@ -202,6 +209,11 @@ public class TraceabilityService : ITraceabilityService
         if (target.Status == ArtifactStatus.Rejected)
         {
             throw new ConflictException($"{target.Code} has been rejected, so nothing is linked to it.");
+        }
+
+        if (target.Status == ArtifactStatus.Retired)
+        {
+            throw new ConflictException($"{target.Code} is retired, so nothing new is linked to it. Its existing links are kept.");
         }
 
         var (sourceId, targetId) = rule.Outgoing ? (artifact.Id, target.Id) : (target.Id, artifact.Id);

@@ -24,6 +24,8 @@ const USER_FACING_CODES = new Set([
   'lifecycle_evidence_failed',
   'conflict',
   'forbidden',
+  // ADR-004 phase 4: a later SRS version is not compared while an earlier one's review is unresolved.
+  'srs_comparison_blocked',
 ]);
 
 interface ProblemDetails {

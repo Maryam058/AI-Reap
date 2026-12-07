@@ -17,4 +17,11 @@ public interface IImpactAnalysisService
     Task<IReadOnlyList<ImpactNoticeResponse>> GetNoticesForArtifactAsync(Guid artifactId, CancellationToken cancellationToken = default);
 
     Task<ImpactNoticeResponse?> AcknowledgeAsync(Guid noticeId, string? note, CancellationToken cancellationToken = default);
+
+    // ADR-004 phase 4: the downstream walk from several roots at once (one graph load), up to maxHops, read-only - for the
+    // impact of an SRS version. Not visibility-filtered: the caller filters what it reports. Implementations that only
+    // serve notices (test doubles) need not support it.
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<ImpactStep>>> TraceDownstreamAsync(
+        Guid projectId, IReadOnlyCollection<Guid> rootIds, int maxHops, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("This impact analysis implementation does not trace downstream artifacts.");
 }

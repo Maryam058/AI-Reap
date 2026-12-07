@@ -192,6 +192,7 @@ public class RequirementAnalysisService : IRequirementAnalysisService, IChunkRun
     public async Task<AnalyzeRequirementResult> AnalyzeAsync(Guid requirementSourceId, bool regenerate, CancellationToken cancellationToken = default)
     {
         var source = await LoadAsync(requirementSourceId, cancellationToken);
+        AiReap.Application.RequirementSources.SrsVersions.EnsureWholeSourceProcessingAllowed(source);
         if (!regenerate && await StoredAsync(source, cancellationToken) is { } stored)
         {
             _logger.LogInformation("RequirementAnalysis for source {SourceId}: stored analysis returned, no AI call (stale: {Stale}).",

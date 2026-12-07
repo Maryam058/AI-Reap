@@ -2011,6 +2011,18 @@ pre {
 .gwt {
   font-size: 0.85rem;
   line-height: 1.7;
+  margin: 0 0 0.75rem;
+}
+
+.gwt .kind-pill {
+  margin-bottom: 0.25rem;
+}
+
+.gwt-line {
+  display: grid;
+  grid-template-columns: 3.5rem 1fr;
+  gap: 0.5rem;
+  align-items: baseline;
 }
 
 .artifact-actions {

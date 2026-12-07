@@ -32,6 +32,7 @@ export function orphansAmong(gaps: TraceabilityGaps | null, artifactIds: Iterabl
 
 /** A functional requirement nothing has been built or tested from yet: no story, no task or no test case. */
 export function rowHasGap(row: TraceabilityRow): boolean {
+  if (row.retired) return false; // history, not work: never a gap
   return row.userStories.length === 0 || row.implementationTasks.length === 0 || row.testCases.length === 0;
 }
 
@@ -52,8 +53,9 @@ export interface GapSummary {
  */
 export function gapsOf(rows: TraceabilityRow[], gaps: TraceabilityGaps | null): GapSummary {
   const ref = (r: TraceabilityRow): TraceRef => ({ id: r.functionalRequirementId, code: r.functionalRequirementCode, title: r.functionalRequirementTitle });
-  const withoutStories = rows.filter((r) => r.userStories.length === 0).map(ref);
-  const withoutTests = rows.filter((r) => r.testCases.length === 0).map(ref);
+  const active = rows.filter((r) => !r.retired);
+  const withoutStories = active.filter((r) => r.userStories.length === 0).map(ref);
+  const withoutTests = active.filter((r) => r.testCases.length === 0).map(ref);
 
   const byType = new Map<number, TraceabilityOrphan[]>();
   for (const orphan of gaps?.orphans ?? []) {

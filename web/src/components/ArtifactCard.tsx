@@ -73,6 +73,7 @@ const STATUS_TONE: Record<number, string> = {
   4: 'danger',
   5: 'info',
   6: 'success',
+  7: 'neutral',
 };
 
 // Artifact priority (0 Low … 3 Critical) → status-pill tone.
@@ -132,7 +133,8 @@ export function ArtifactCard({
   const reviewNote = artifact.artifactType === ARTIFACT_TYPE_VALUES.TestCase ? testCaseReviewNote(status) : null;
   const openNotices = artifact.openImpactNoticeCount ?? 0;
   const isAiOrigin = artifact.origin === 0;
-  const isEditable = canEdit && artifact.artifactType !== ARTIFACT_TYPE_VALUES.ClarificationQuestion;
+  // A retired requirement is history (ADR-004): never edited; the server refuses it too.
+  const isEditable = canEdit && artifact.artifactType !== ARTIFACT_TYPE_VALUES.ClarificationQuestion && status !== ARTIFACT_STATUS.Retired;
   // An upstream-change notice needs attention, so such a card starts open.
   const disclosure = useDisclosure(!collapsible || openNotices > 0, reveal);
   const expanded = !collapsible || disclosure.open;
@@ -171,6 +173,7 @@ export function ArtifactCard({
     !!nfr.targetValue?.trim() &&
     nfr.assumptionStatus !== 'confirmed' &&
     status !== ARTIFACT_STATUS.Rejected &&
+    status !== ARTIFACT_STATUS.Retired &&
     (hasRole('BusinessAnalyst') || hasRole('Reviewer')) &&
     artifact.createdByUserId !== userId;
 
@@ -631,11 +634,18 @@ function UserStoryDetails({ data }: { data: UserStoryData }) {
 
 function AcceptanceCriterionDetails({ data }: { data: AcceptanceCriterionData }) {
   return (
-    <p className="gwt">
+    <div className="gwt">
       <span className={`kind-pill kind-${data.kind}`}>{data.kind}</span>
-      <br />
-      <strong>Given</strong> {data.given} <strong>When</strong> {data.when} <strong>Then</strong> {data.then}
-    </p>
+      <div className="gwt-line">
+        <strong>Given</strong> <span>{data.given}</span>
+      </div>
+      <div className="gwt-line">
+        <strong>When</strong> <span>{data.when}</span>
+      </div>
+      <div className="gwt-line">
+        <strong>Then</strong> <span>{data.then}</span>
+      </div>
+    </div>
   );
 }
 

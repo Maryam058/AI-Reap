@@ -1,3 +1,4 @@
+using AiReap.Application.RequirementSources;
 using System.Text;
 using System.Text.Json;
 using AiReap.Application.Artifacts;
@@ -55,6 +56,7 @@ public class BusinessRuleService : IBusinessRuleService
         var source = await _db.RequirementSources.FirstOrDefaultAsync(s => s.Id == requirementSourceId, cancellationToken)
             ?? throw new KeyNotFoundException($"RequirementSource {requirementSourceId} not found.");
         await _projectAccess.EnsureMemberAsync(source.ProjectId, cancellationToken);
+        SrsVersions.EnsureWholeSourceProcessingAllowed(source);
         await GenerationInputs.EnsureNotAllRejectedAsync(_db, requirementSourceId, "extract business rules from", cancellationToken);
 
         var functionalRequirements = await GenerationSupport.LoadGenerationInputsAsync(

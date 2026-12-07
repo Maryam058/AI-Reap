@@ -1,3 +1,4 @@
+using AiReap.Application.RequirementSources;
 using System.Text.Json;
 using AiReap.Application.Artifacts;
 using AiReap.Application.Artifacts.Payloads;
@@ -66,6 +67,7 @@ public class ImplementationPlanningService : IImplementationPlanningService
     {
         var source = await GenerationSupport.LoadSourceAsync(_db, requirementSourceId, cancellationToken);
         await _projectAccess.EnsureMemberAsync(source.ProjectId, cancellationToken);
+        SrsVersions.EnsureWholeSourceProcessingAllowed(source);
         await GenerationInputs.EnsureNotAllRejectedAsync(_db, requirementSourceId, "plan implementation tasks for", cancellationToken);
         var functionalRequirements = await GenerationSupport.LoadGenerationInputsAsync(_db, requirementSourceId, ArtifactType.FunctionalRequirement, cancellationToken);
         var dataEntities = await GenerationSupport.LoadGenerationInputsAsync(_db, requirementSourceId, ArtifactType.DataEntity, cancellationToken);

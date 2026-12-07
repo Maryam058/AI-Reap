@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { isWorkingSource } from '../lib/srsVersions';
 import { useAuth } from '../auth/AuthContext';
 import { ApiError } from '../api/client';
 import { agentsApi } from '../api/agents';
@@ -55,7 +56,8 @@ export function AgentPipelinePanel({
         agentsApi.definitions(token),
         agentsApi.summary(projectId, token),
       ]);
-      setSources(s);
+      // A later SRS version is never run through the agents on its own (the server refuses it too).
+      setSources(s.filter(isWorkingSource));
       setRuns(r);
       setDefinitions(d);
       setSummary(sum);

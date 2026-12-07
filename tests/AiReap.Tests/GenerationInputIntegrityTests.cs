@@ -33,10 +33,11 @@ public class GenerationInputIntegrityTests
     [InlineData(ArtifactStatus.Implemented, true)]
     [InlineData(ArtifactStatus.Verified, true)]
     [InlineData(ArtifactStatus.Rejected, false)]
-    public void Every_status_but_rejected_is_a_generation_input(ArtifactStatus status, bool eligible)
+    [InlineData(ArtifactStatus.Retired, false)] // ADR-004: a retired requirement is never an input again
+    public void Every_status_but_rejected_or_retired_is_a_generation_input(ArtifactStatus status, bool eligible)
     {
         Assert.Equal(eligible, GenerationInputs.IsEligible(new Artifact { Status = status }));
-        Assert.Equal(7, Enum.GetValues<ArtifactStatus>().Length); // a new status must be decided here too
+        Assert.Equal(8, Enum.GetValues<ArtifactStatus>().Length); // a new status must be decided here too
     }
 
     [Fact]

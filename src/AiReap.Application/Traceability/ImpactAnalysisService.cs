@@ -167,79 +167,19 @@ public class ImpactAnalysisService : IImpactAnalysisService
 
     private sealed record Impact(Artifact Artifact, RelationshipType Edge, string Path);
 
-    // Directed downstream walk (up to MaxHops). An edge points "downstream" when the neighbour was
-    // produced from, implements, tests, or is governed by the current artifact:
-    //   X <-DerivedFrom- Y, X <-Implements- Y, X <-DependsOn- Y, X <-LinkedRule- Y, X -TestedBy-> Y.
-    // Conflict/duplicate pairs are sideways: reported one hop out, never walked through. Upstream
-    // artifacts (e.g. the business objective an FR serves) are never reported as "impacted".
+    // The notices and the on-demand view keep their 3-hop walk (ImpactGraph.Walk, unchanged behaviour).
     private async Task<List<Impact>> WalkDownstreamAsync(Artifact root, CancellationToken cancellationToken)
     {
-        var allArtifacts = await _db.Artifacts.Where(a => a.ProjectId == root.ProjectId).ToListAsync(cancellationToken);
-        var byId = allArtifacts.ToDictionary(a => a.Id);
-        var ids = byId.Keys.ToList();
-        var relationships = await _db.ArtifactRelationships
-            .Where(r => ids.Contains(r.SourceArtifactId) || ids.Contains(r.TargetArtifactId))
-            .ToListAsync(cancellationToken);
-
-        IEnumerable<(Guid Next, RelationshipType Edge, bool Traverse, string Verb)> Downstream(Guid id)
-        {
-            foreach (var r in relationships)
-            {
-                if (r.TargetArtifactId == id && r.RelationshipType is RelationshipType.DerivedFrom or RelationshipType.Implements
-                        or RelationshipType.DependsOn or RelationshipType.LinkedRule)
-                {
-                    yield return (r.SourceArtifactId, r.RelationshipType, true, Verb(r.RelationshipType));
-                }
-                else if (r.SourceArtifactId == id && r.RelationshipType == RelationshipType.TestedBy)
-                {
-                    yield return (r.TargetArtifactId, r.RelationshipType, true, "tests");
-                }
-                else if (r.RelationshipType is RelationshipType.ConflictsWith or RelationshipType.DuplicateOf
-                         && (r.SourceArtifactId == id || r.TargetArtifactId == id))
-                {
-                    yield return (r.SourceArtifactId == id ? r.TargetArtifactId : r.SourceArtifactId, r.RelationshipType, false,
-                        r.RelationshipType == RelationshipType.ConflictsWith ? "conflicts with" : "duplicates");
-                }
-            }
-        }
-
-        var visited = new HashSet<Guid> { root.Id };
-        var found = new List<Impact>();
-        var frontier = new List<(Guid Id, string Path)> { (root.Id, root.Code) };
-
-        for (var hop = 0; hop < MaxHops && frontier.Count > 0; hop++)
-        {
-            var next = new List<(Guid, string)>();
-            foreach (var (currentId, currentPath) in frontier)
-            {
-                foreach (var (otherId, edge, traverse, verb) in Downstream(currentId))
-                {
-                    if (!visited.Add(otherId) || !byId.TryGetValue(otherId, out var other))
-                    {
-                        continue;
-                    }
-
-                    var path = $"{other.Code} {verb} {currentPath}";
-                    found.Add(new Impact(other, edge, path));
-                    if (traverse)
-                    {
-                        next.Add((otherId, path));
-                    }
-                }
-            }
-
-            frontier = next;
-        }
-
-        return found;
+        var graph = await ImpactGraph.LoadAsync(_db, root.ProjectId, cancellationToken);
+        return graph.Walk(root.Id, MaxHops).Select(s => new Impact(s.Artifact, s.Edge, s.Path)).ToList();
     }
 
-    private static string Verb(RelationshipType type) => type switch
+    // ADR-004 phase 4 - the same directed walk for several roots over one graph load, deeper than the notices walk, with
+    // each step's hop count and the artifact it was reached through. Read-only: nothing is staged or saved.
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<ImpactStep>>> TraceDownstreamAsync(
+        Guid projectId, IReadOnlyCollection<Guid> rootIds, int maxHops, CancellationToken cancellationToken = default)
     {
-        RelationshipType.DerivedFrom => "derived from",
-        RelationshipType.Implements => "implements",
-        RelationshipType.DependsOn => "depends on",
-        RelationshipType.LinkedRule => "is a rule for",
-        _ => type.ToString()
-    };
+        var graph = await ImpactGraph.LoadAsync(_db, projectId, cancellationToken);
+        return rootIds.Distinct().ToDictionary(id => id, id => graph.Walk(id, maxHops));
+    }
 }

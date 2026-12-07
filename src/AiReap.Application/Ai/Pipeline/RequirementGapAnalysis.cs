@@ -136,7 +136,7 @@ public static class RequirementGapAnalysis
     public static async Task<IReadOnlyList<RequirementGap>> ForSourceAsync(IAiReapDbContext db, RequirementSource source, CancellationToken cancellationToken)
     {
         var rows = await db.Artifacts.AsNoTracking()
-            .Where(a => a.RequirementSourceId == source.Id && a.Status != ArtifactStatus.Rejected
+            .Where(a => a.RequirementSourceId == source.Id && a.Status != ArtifactStatus.Rejected && a.Status != ArtifactStatus.Retired
                         && (a.ArtifactType == ArtifactType.FunctionalRequirement || a.ArtifactType == ArtifactType.NonFunctionalRequirement
                             || a.ArtifactType == ArtifactType.RequirementAcceptanceCriterion))
             .Select(a => new { a.Id, a.Code, a.Title, a.ArtifactType, a.DataJson })
@@ -169,7 +169,7 @@ public static class RequirementGapAnalysis
         }
 
         var objectiveRows = await db.Artifacts.AsNoTracking()
-            .Where(a => a.ProjectId == source.ProjectId && a.ArtifactType == ArtifactType.BusinessObjective && a.Status != ArtifactStatus.Rejected)
+            .Where(a => a.ProjectId == source.ProjectId && a.ArtifactType == ArtifactType.BusinessObjective && a.Status != ArtifactStatus.Rejected && a.Status != ArtifactStatus.Retired)
             .Select(a => new { a.Id, a.Code, a.Title })
             .ToListAsync(cancellationToken);
         var linked = objectiveRows.Count == 0 || frIds.Count == 0

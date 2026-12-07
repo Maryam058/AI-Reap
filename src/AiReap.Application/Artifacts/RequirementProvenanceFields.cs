@@ -22,11 +22,12 @@ public static class RequirementProvenanceFields
 {
     public const string Srs = "srs", Clarification = "clarification", AcceptedSuggestion = "accepted_suggestion";
 
-    // v6 adds OriginalCategory (NFR) and, for requirement-level acceptance criteria, Covers / CoversSourceIds.
+    // v6 adds OriginalCategory (NFR) and, for requirement-level acceptance criteria, Covers / CoversSourceIds. ADR-004
+    // phase 3 adds SrsVersionChange: the SRS version change the current content was taken from.
     private static readonly string[] Keys =
     [
         "Provenance", "OriginalId", "OriginalText", "OriginalPriority", "OriginalPassage", "SuggestedFromId", "SuggestedFromCode",
-        "OriginalCategory", "Covers", "CoversSourceIds"
+        "OriginalCategory", "Covers", "CoversSourceIds", "SrsVersionChange"
     ];
 
     public static readonly IReadOnlyList<string> SourceTextKeys = ["OriginalText", "OriginalPassage"];

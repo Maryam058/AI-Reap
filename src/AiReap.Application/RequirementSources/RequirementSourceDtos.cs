@@ -11,7 +11,12 @@ public record RequirementSourceResponse(
     string RawText,
     string? OriginalFileName,
     DateTime CreatedAt,
-    OriginalDocumentInfo? OriginalDocument = null);
+    OriginalDocumentInfo? OriginalDocument = null,
+    // SRS versions: the document's version-1 source (itself for version 1), its version number, and - for a
+    // later version only - its processing state. A later version is not a source to analyse from scratch.
+    Guid? DocumentId = null,
+    int VersionNumber = 1,
+    SrsVersionStatus? VersionStatus = null);
 
 // That the source's original PDF/DOCX is kept, and what the viewer needs to show it. Only on a single
 // source read by a caller who may read raw sources; never the storage key or location.

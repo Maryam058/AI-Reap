@@ -130,9 +130,9 @@ public class ArtifactWorkService : IArtifactWorkService
                      || (r.RelationshipType == RelationshipType.TestedBy && frIds.Contains(r.SourceArtifactId)))
             .ToListAsync(cancellationToken);
         var linkedIds = links.Select(r => r.RelationshipType == RelationshipType.Implements ? r.SourceArtifactId : r.TargetArtifactId).ToList();
-        // Rejected tasks/tests are a human "no" and don't count either way, as in lifecycle evidence.
+        // Rejected (or retired) tasks/tests are not active work and don't count either way, as in lifecycle evidence.
         var live = await _db.Artifacts
-            .Where(a => linkedIds.Contains(a.Id) && a.Status != ArtifactStatus.Rejected)
+            .Where(a => linkedIds.Contains(a.Id) && a.Status != ArtifactStatus.Rejected && a.Status != ArtifactStatus.Retired)
             .Select(a => a.Id).ToListAsync(cancellationToken);
         // The new record is not saved yet, so it is added to the stored ones here (exactly once).
         var records = await _db.ArtifactWorkRecords.Where(w => live.Contains(w.ArtifactId) && w.Id != recorded.Id).ToListAsync(cancellationToken);

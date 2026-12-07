@@ -16,7 +16,10 @@ public record TraceabilityRow(
     IReadOnlyList<TraceRef> DataEntities,
     IReadOnlyList<TraceRef> ApiSpecifications,
     IReadOnlyList<TraceRef> ImplementationTasks,
-    IReadOnlyList<TraceRef> TestCases);
+    IReadOnlyList<TraceRef> TestCases,
+    // ADR-004 phase 3: a retired requirement keeps its row and links (traceability is history), marked so it is never
+    // read as active work.
+    bool Retired = false);
 
 public record TraceRef(Guid Id, string Code, string Title);
 

@@ -4,6 +4,7 @@ using AiReap.Application.Ai.Pipeline;
 using AiReap.Application.Artifacts.Payloads;
 using AiReap.Application.Common;
 using AiReap.Application.Persistence;
+using AiReap.Application.RequirementSources;
 using AiReap.Application.Traceability;
 using AiReap.Domain.Common;
 using AiReap.Domain.Entities;
@@ -94,6 +95,12 @@ public class ArtifactService : IArtifactService
         if (artifact.ArtifactType == ArtifactType.SuggestedRequirement && SuggestedRequirementService.IsDecided(artifact))
         {
             throw new ConflictException($"{artifact.Code} was already {(artifact.Status == ArtifactStatus.Approved ? "accepted" : "rejected")}; it can no longer be edited.");
+        }
+
+        // ADR-004 — a retired requirement is history: it is not edited (its versions and links stay as they were).
+        if (artifact.Status == ArtifactStatus.Retired)
+        {
+            throw new ConflictException($"{artifact.Code} is retired and can no longer be edited. Its history is kept.");
         }
 
         // G3 D1/P3 — an FR/NFR's data must be an object, and a derived/assumed origin needs a note.
@@ -278,6 +285,25 @@ public class ArtifactService : IArtifactService
             }
         }
 
+        // ADR-004 phase 3 (option A) — a revision created by accepting an SRS version change is approved by someone other
+        // than the Business Analyst who accepted the change, whatever roles they hold.
+        if (request.Status == ArtifactStatus.Approved
+            && await SrsChangeReviewRules.ProposedCurrentVersionAsync(_db, artifact, _currentUser.UserId, cancellationToken))
+        {
+            throw new UnauthorizedAccessException(
+                $"You cannot approve v{artifact.CurrentVersion} of {artifact.Code}: you accepted the SRS change that proposed it. Another Business Analyst, Reviewer or Administrator must approve it.");
+        }
+
+        // ADR-004 phase 3 (option A) — rejecting a revision that an accepted SRS change proposed for an approved requirement
+        // never demotes the requirement: the rejection is recorded on the proposed version, and the approved content is
+        // restored as a new version with the approved status. The rejected revision stays in the history.
+        if (request.Status == ArtifactStatus.Rejected && artifact.ApprovedVersion is { } approvedVersion && approvedVersion < artifact.CurrentVersion
+            && await SrsChangeReviewRules.ProposedUnapprovedRevisionAsync(_db, artifact, cancellationToken))
+        {
+            await RestoreApprovedAfterRejectedRevisionAsync(artifact, approvedVersion, request.Comment!, cancellationToken);
+            return ToResponse(artifact);
+        }
+
         artifact.Status = request.Status;
         artifact.UpdatedByUserId = _currentUser.UserId;
         artifact.UpdatedAt = DateTime.UtcNow;
@@ -329,6 +355,52 @@ public class ArtifactService : IArtifactService
         // only accepts the plan. They follow recorded work instead (ArtifactWorkService).
 
         return ToResponse(artifact);
+    }
+
+    private async Task RestoreApprovedAfterRejectedRevisionAsync(Artifact artifact, int approvedVersion, string comment, CancellationToken cancellationToken)
+    {
+        var approved = await _db.ArtifactVersions.AsNoTracking()
+            .FirstOrDefaultAsync(v => v.ArtifactId == artifact.Id && v.VersionNumber == approvedVersion, cancellationToken)
+            ?? throw new ConflictException($"The approved version v{approvedVersion} of {artifact.Code} was not found, so it cannot be restored. Nothing was changed.");
+
+        var now = DateTime.UtcNow;
+        var rejectedVersion = artifact.CurrentVersion;
+        _db.ArtifactReviews.Add(new ArtifactReview
+        {
+            Id = Guid.NewGuid(),
+            ArtifactId = artifact.Id,
+            ReviewerUserId = _currentUser.UserId,
+            ReviewerRole = ActingRole(Roles.Reviewer, Roles.BusinessAnalyst, Roles.Administrator),
+            Decision = ReviewDecision.Rejected,
+            Comment = comment,
+            ReviewedAt = now,
+            VersionNumber = rejectedVersion
+        });
+
+        artifact.DataJson = approved.DataSnapshotJson;
+        if (approved.Title is not null)
+        {
+            // Rows written before full snapshots have no title or priority: those keep the current ones.
+            artifact.Title = approved.Title;
+            artifact.Priority = approved.Priority;
+        }
+
+        // Approved, not the snapshot's status: an approval is recorded on the artifact, not as a new version.
+        artifact.Status = ArtifactStatus.Approved;
+        AddNewVersion(artifact, $"Proposed revision v{rejectedVersion} rejected; approved v{approvedVersion} restored", ArtifactOrigin.Human);
+
+        // The notices raised for the rejected revision no longer apply: downstream work was built on the approved content.
+        var notices = await _db.ArtifactImpactNotices
+            .Where(n => n.SourceArtifactId == artifact.Id && n.AcknowledgedAt == null && n.SourceVersion > approvedVersion)
+            .ToListAsync(cancellationToken);
+        foreach (var notice in notices)
+        {
+            notice.AcknowledgedAt = now;
+            notice.AcknowledgedByUserId = _currentUser.UserId;
+            notice.AcknowledgementNote = $"The proposed revision v{rejectedVersion} of {artifact.Code} was rejected; the approved v{approvedVersion} was restored.";
+        }
+
+        await ArtifactConcurrency.SaveAsync(_db, cancellationToken);
     }
 
     // §8 — only Answered transitions to Resolved. NotApplicable is already a closed/terminal
@@ -429,6 +501,11 @@ public class ArtifactService : IArtifactService
         if (artifact.Status == ArtifactStatus.Rejected)
         {
             throw new ConflictException("A rejected NFR cannot be confirmed; it must be reworked first.");
+        }
+
+        if (artifact.Status == ArtifactStatus.Retired)
+        {
+            throw new ConflictException("A retired NFR is no longer a requirement; its target is not confirmed.");
         }
 
         if (NfrAssumption.TargetOf(artifact.DataJson) is null)

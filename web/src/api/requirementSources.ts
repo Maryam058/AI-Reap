@@ -10,7 +10,14 @@ import type {
   GenerateRequirementsResult,
   QualityFinding,
   RequirementSource,
+  SrsChangeDecisionRequest,
+  SrsChangeDecisionResult,
   SourceIdCoverage,
+  SrsComparison,
+  SrsDocumentVersions,
+  SrsIncrementalPlan,
+  SrsIncrementalStepResult,
+  SrsVersionImpact,
 } from './types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5299';
@@ -106,6 +113,74 @@ export const requirementSourcesApi = {
 
     return (await response.json()) as RequirementSource;
   },
+
+  // SRS versions — the document the source belongs to, with every version (oldest first). 403 for a role that
+  // may not read raw sources; 404 for a source in another project.
+  listVersions: (sourceId: string, token: string | null) =>
+    apiClient.get<SrsDocumentVersions>(`/api/requirement-sources/${encodeURIComponent(sourceId)}/versions`, token),
+
+  // A new version of that document. 409 when the file (or its text) is an existing version, or another version
+  // is still waiting to be processed; the earlier versions are never changed.
+  uploadVersion: async (sourceId: string, file: File, token: string | null): Promise<SrsDocumentVersions> => {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const response = await fetch(`${API_BASE_URL}/api/requirement-sources/${encodeURIComponent(sourceId)}/versions`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: formData,
+    });
+
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new ApiError(response.status, text || response.statusText);
+    }
+
+    return (await response.json()) as SrsDocumentVersions;
+  },
+
+  // Phase 2: extracts the later version into staging and compares it with the project's requirements. Changes no
+  // requirement. 409 when it cannot be started (already comparing, compared, withdrawn, or started at the same moment).
+  processVersion: (versionId: string, token: string | null) =>
+    apiClient.post<SrsComparison>(`/api/requirement-sources/${encodeURIComponent(versionId)}/process-version`, {}, token),
+
+  // The stored comparison (read-only, no AI call).
+  getComparison: (versionId: string, token: string | null) =>
+    apiClient.get<SrsComparison>(`/api/requirement-sources/${encodeURIComponent(versionId)}/comparison`, token),
+
+  // Phase 3: one decision on one change of a compared version. The requestId makes a repeat safe: the server answers it
+  // with the decision it already made (replayed) instead of deciding twice.
+  decideChange: (versionId: string, changeId: string, body: SrsChangeDecisionRequest, token: string | null) =>
+    apiClient.post<SrsChangeDecisionResult>(
+      `/api/requirement-sources/${encodeURIComponent(versionId)}/changes/${encodeURIComponent(changeId)}/decision`,
+      body,
+      token,
+    ),
+
+  // Phase 4: the downstream impact of a compared version's changes (read-only, no AI call).
+  getVersionImpact: (versionId: string, token: string | null) =>
+    apiClient.get<SrsVersionImpact>(`/api/requirement-sources/${encodeURIComponent(versionId)}/impact`, token),
+
+  // Phase 4: what incremental generation would create, and what it leaves alone (read-only, no AI call).
+  previewIncrementalGeneration: (versionId: string, token: string | null) =>
+    apiClient.get<SrsIncrementalPlan>(`/api/requirement-sources/${encodeURIComponent(versionId)}/incremental-generation`, token),
+
+  // Phase 4/5: runs one confirmed step of the previewed plan. requestId makes a repeat safe on any server instance: a repeat
+  // of a completed request returns its original result (replayed) without an AI call.
+  runIncrementalGenerationStep: (versionId: string, step: { stepKey: string; stepToken: string; requestId: string }, token: string | null) =>
+    apiClient.post<SrsIncrementalStepResult>(
+      `/api/requirement-sources/${encodeURIComponent(versionId)}/incremental-generation/steps`,
+      { ...step, confirmed: true },
+      token,
+    ),
+
+  // Withdraws a later version waiting to be processed (or whose processing failed). It is kept for the history.
+  withdrawVersion: (versionId: string, reason: string | null, token: string | null) =>
+    apiClient.post<SrsDocumentVersions>(
+      `/api/requirement-sources/${encodeURIComponent(versionId)}/withdraw-version`,
+      { reason },
+      token,
+    ),
 
   getClarificationQuestions: (sourceId: string, token: string | null) =>
     apiClient.get<ArtifactSummary[]>(`/api/requirement-sources/${sourceId}/clarification-questions`, token),

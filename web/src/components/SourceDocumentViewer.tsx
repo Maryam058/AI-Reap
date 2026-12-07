@@ -32,6 +32,9 @@ interface Props {
   // panels) so the reader sees what is being asked while reading the source. It stays the same while
   // stepping between, adding or removing passages.
   question?: string;
+  // The whole document is opened (e.g. an SRS version from the version history), not a passage in it: nothing is
+  // to be highlighted, so "could not be located" is not said.
+  wholeDocument?: boolean;
   onClose: () => void;
 }
 
@@ -129,7 +132,7 @@ function useRequirementSources(sourceIds: string[], token: string | null) {
 // passage" puts further passages side by side, each panel with its own document, highlight, scroll
 // position and passage, which can be replaced, moved or removed without touching the others. A passage
 // is shown in one panel at a time, and the question stays above all of them.
-export function SourceDocumentViewer({ reference: opened, passages, purpose, question, onClose }: Props) {
+export function SourceDocumentViewer({ reference: opened, passages, purpose, question, wholeDocument = false, onClose }: Props) {
   const { token, hasRole } = useAuth();
   const list = useMemo(() => (passages && passages.length > 1 && passages.includes(opened) ? passages : [opened]), [passages, opened]);
   const steps = list.length > 1 ? list : null;
@@ -213,6 +216,7 @@ export function SourceDocumentViewer({ reference: opened, passages, purpose, que
           token={token}
           onRetry={() => retry(reference.sourceId)}
           onRenderFailed={() => renderFailed(reference.sourceId)}
+          wholeDocument={wholeDocument}
           lead={
             <>
               {steps && (
@@ -341,6 +345,7 @@ export function SourceDocumentViewer({ reference: opened, passages, purpose, que
                   token={token}
                   onRetry={() => retry(reference.sourceId)}
                   onRenderFailed={() => renderFailed(reference.sourceId)}
+                  wholeDocument={wholeDocument}
                   compact
                   lead={
                     <div className="src-panel-where">
@@ -421,6 +426,7 @@ function SourcePanel({
   token,
   lead,
   compact = false,
+  wholeDocument = false,
   onRetry,
   onRenderFailed,
 }: {
@@ -435,6 +441,7 @@ function SourcePanel({
   lead?: ReactNode;
   /** In a panel: the lead names the file, so the note does not repeat it (and is left out for the original). */
   compact?: boolean;
+  wholeDocument?: boolean;
   onRetry: () => void;
   onRenderFailed: () => void;
 }) {
@@ -505,7 +512,7 @@ function SourcePanel({
                 {located.excerpt ?? reference.excerpt}
               </blockquote>
             )
-          ) : (
+          ) : wholeDocument ? null : (
             <p className="src-viewer-warning" role="status">
               “{reference.label}” could not be located in this source, so nothing is highlighted.
             </p>

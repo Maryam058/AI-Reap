@@ -682,6 +682,73 @@ namespace AiReap.Infrastructure.Persistence.Migrations
                     b.ToTable("DocumentChunks");
                 });
 
+            modelBuilder.Entity("AiReap.Domain.Entities.IdempotencyRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Attempt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ErrorKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime>("LeaseExpiresAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("ResultJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("Scope", "Key")
+                        .IsUnique()
+                        .HasDatabaseName("IX_IdempotencyRecords_Scope_Key");
+
+                    b.ToTable("IdempotencyRecords");
+                });
+
             modelBuilder.Entity("AiReap.Domain.Entities.Project", b =>
                 {
                     b.Property<Guid>("Id")
@@ -971,7 +1038,28 @@ namespace AiReap.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<Guid?>("DocumentGroupId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("OriginalFileName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ProcessingError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int?>("ProcessingStatus")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ProcessingStatusChangedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ProcessingStatusChangedByUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("ProcessingSummaryJson")
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<Guid>("ProjectId")
@@ -984,11 +1072,27 @@ namespace AiReap.Infrastructure.Persistence.Migrations
                     b.Property<int>("SourceType")
                         .HasColumnType("int");
 
+                    b.Property<int?>("VersionNumber")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("DocumentGroupId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_RequirementSources_DocumentGroupId_Pending")
+                        .HasFilter("[DocumentGroupId] IS NOT NULL AND [ProcessingStatus] IN (0, 1)");
 
                     b.HasIndex("ProjectId");
 
-                    b.ToTable("RequirementSources");
+                    b.HasIndex("DocumentGroupId", "VersionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("IX_RequirementSources_DocumentGroupId_VersionNumber")
+                        .HasFilter("[DocumentGroupId] IS NOT NULL");
+
+                    b.ToTable("RequirementSources", t =>
+                        {
+                            t.HasCheckConstraint("CK_RequirementSources_Version", "([DocumentGroupId] IS NULL AND [VersionNumber] IS NULL AND [ProcessingStatus] IS NULL) OR ([DocumentGroupId] IS NOT NULL AND [VersionNumber] >= 2 AND [ProcessingStatus] IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("AiReap.Domain.Entities.RequirementSourceFile", b =>
@@ -1026,6 +1130,256 @@ namespace AiReap.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("RequirementSourceFiles");
+                });
+
+            modelBuilder.Entity("AiReap.Domain.Entities.SrsChangeDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CandidateArtifactId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ChangeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime>("DecidedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Decision")
+                        .HasColumnType("int");
+
+                    b.Property<int>("FromStatus")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("RequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Resolution")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ResultArtifactCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid?>("ResultArtifactId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("ResultVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ReviewerRole")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("ReviewerUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("ToStatus")
+                        .HasColumnType("int");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("VersionSourceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChangeId");
+
+                    b.HasIndex("RequestId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_SrsChangeDecisions_RequestId")
+                        .HasFilter("[RequestId] IS NOT NULL");
+
+                    b.HasIndex("VersionSourceId");
+
+                    b.ToTable("SrsChangeDecisions");
+                });
+
+            modelBuilder.Entity("AiReap.Domain.Entities.SrsRequirementChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CandidatesJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<double?>("Confidence")
+                        .HasColumnType("float");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DecidedByUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<Guid?>("ExistingArtifactId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("ExistingArtifactVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ExistingCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Explanation")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<bool>("IdChanged")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("LatestOriginalId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("LatestText")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("MatchBasis")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("PreviousOriginalId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PreviousText")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ResultArtifactCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid?>("ResultArtifactId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("ResultVersion")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ReviewStatus")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<bool>("Reworded")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid?>("StagedRequirementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("VersionSourceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("StagedRequirementId");
+
+                    b.HasIndex("VersionSourceId", "ExistingArtifactId")
+                        .IsUnique()
+                        .HasFilter("[ExistingArtifactId] IS NOT NULL");
+
+                    b.HasIndex("VersionSourceId", "StagedRequirementId")
+                        .IsUnique()
+                        .HasFilter("[StagedRequirementId] IS NOT NULL");
+
+                    b.ToTable("SrsRequirementChanges");
+                });
+
+            modelBuilder.Entity("AiReap.Domain.Entities.SrsStagedRequirement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Category")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("EvidenceStatus")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("ExtrasJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("OriginalId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("OriginalPriority")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("OriginalText")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SourceSection")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("StagingKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<Guid>("VersionSourceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("VersionSourceId", "StagingKey")
+                        .IsUnique();
+
+                    b.ToTable("SrsStagedRequirements");
                 });
 
             modelBuilder.Entity("AiReap.Infrastructure.Identity.ApplicationUser", b =>
@@ -1391,6 +1745,15 @@ namespace AiReap.Infrastructure.Persistence.Migrations
                     b.Navigation("Document");
                 });
 
+            modelBuilder.Entity("AiReap.Domain.Entities.IdempotencyRecord", b =>
+                {
+                    b.HasOne("AiReap.Domain.Entities.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("AiReap.Domain.Entities.ProjectMember", b =>
                 {
                     b.HasOne("AiReap.Domain.Entities.Project", null)
@@ -1448,6 +1811,11 @@ namespace AiReap.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("AiReap.Domain.Entities.RequirementSource", b =>
                 {
+                    b.HasOne("AiReap.Domain.Entities.RequirementSource", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentGroupId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("AiReap.Domain.Entities.Project", "Project")
                         .WithMany()
                         .HasForeignKey("ProjectId")
@@ -1462,6 +1830,38 @@ namespace AiReap.Infrastructure.Persistence.Migrations
                     b.HasOne("AiReap.Domain.Entities.RequirementSource", null)
                         .WithOne()
                         .HasForeignKey("AiReap.Domain.Entities.RequirementSourceFile", "RequirementSourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("AiReap.Domain.Entities.SrsChangeDecision", b =>
+                {
+                    b.HasOne("AiReap.Domain.Entities.SrsRequirementChange", null)
+                        .WithMany()
+                        .HasForeignKey("ChangeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("AiReap.Domain.Entities.SrsRequirementChange", b =>
+                {
+                    b.HasOne("AiReap.Domain.Entities.SrsStagedRequirement", null)
+                        .WithMany()
+                        .HasForeignKey("StagedRequirementId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("AiReap.Domain.Entities.RequirementSource", null)
+                        .WithMany()
+                        .HasForeignKey("VersionSourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("AiReap.Domain.Entities.SrsStagedRequirement", b =>
+                {
+                    b.HasOne("AiReap.Domain.Entities.RequirementSource", null)
+                        .WithMany()
+                        .HasForeignKey("VersionSourceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

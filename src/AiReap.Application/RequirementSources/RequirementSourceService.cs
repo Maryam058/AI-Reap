@@ -129,7 +129,8 @@ public class RequirementSourceService : IRequirementSourceService
         // still gets each source's id, type and date, but never its text or file name.
         return _currentUser.CanReadRawSources()
             ? sources.Select(s => ToResponse(s)).ToList()
-            : sources.Select(s => new RequirementSourceResponse(s.Id, s.ProjectId, s.SourceType, string.Empty, null, s.CreatedAt)).ToList();
+            : sources.Select(s => new RequirementSourceResponse(s.Id, s.ProjectId, s.SourceType, string.Empty, null, s.CreatedAt,
+                null, SrsVersions.DocumentIdOf(s), SrsVersions.VersionOf(s), s.ProcessingStatus)).ToList();
     }
 
     public async Task<RequirementSourceResponse?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
@@ -276,7 +277,8 @@ public class RequirementSourceService : IRequirementSourceService
 
     private static RequirementSourceResponse ToResponse(RequirementSource source, RequirementSourceFile? file = null) => new(
         source.Id, source.ProjectId, source.SourceType, source.RawText, source.OriginalFileName, source.CreatedAt,
-        file is null ? null : new OriginalDocumentInfo(file.Format, file.Length, PageLineStarts(file), file.CreatedAt));
+        file is null ? null : new OriginalDocumentInfo(file.Format, file.Length, PageLineStarts(file), file.CreatedAt),
+        SrsVersions.DocumentIdOf(source), SrsVersions.VersionOf(source), source.ProcessingStatus);
 
     private static IReadOnlyList<int>? PageLineStarts(RequirementSourceFile file)
     {

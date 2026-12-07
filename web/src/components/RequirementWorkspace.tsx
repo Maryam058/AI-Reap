@@ -73,6 +73,8 @@ import {
 import { CollectionGroup, CollectionGroups, CollectionSection, GeneratedOverview, StatusCounts, type OverviewItem } from './GeneratedCollection';
 import { EmptyState } from './ui/EmptyState';
 import { AiRunPanel } from './AiRunPanel';
+import { SrsVersionsPanel } from './SrsVersionsPanel';
+import { isWorkingSource } from '../lib/srsVersions';
 import { IconAlert, IconCheck, IconCheckCircle, IconChevronDown, IconDocument, IconInbox, IconLock, IconSparkles, IconUpload, IconX } from './icons';
 
 /** Which SDLC phase's slice of the requirement pipeline to render. Each phase page mounts its own view. */
@@ -172,7 +174,9 @@ export function RequirementWorkspace({
 
   const loadSources = async () => {
     try {
-      const list = await requirementSourcesApi.listForProject(projectId, token);
+      // A later SRS version (V2, V3, …) is never a source to analyse on its own: it is listed in the document's
+      // version history (SrsVersionsPanel) and processed only through the version workflow.
+      const list = (await requirementSourcesApi.listForProject(projectId, token)).filter(isWorkingSource);
       setSources(list);
       if (!selectedId && list.length > 0) {
         setSelectedId(list.find((s) => s.id === requestedSource)?.id ?? list[0].id);
@@ -1018,6 +1022,10 @@ export function RequirementWorkspace({
               </div>
               <pre>{selectedSource.rawText}</pre>
             </div>
+          )}
+
+          {showRawInput && selectedSource.sourceType === 2 && (isGathering || view === 'analysis') && (
+            <SrsVersionsPanel key={selectedSource.id} projectId={projectId} sourceId={selectedSource.id} canWrite={canWrite} />
           )}
 
           {isGathering && sources.length > 0 && (

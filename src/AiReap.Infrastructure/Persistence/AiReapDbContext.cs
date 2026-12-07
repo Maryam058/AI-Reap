@@ -1,4 +1,5 @@
 using AiReap.Application.Persistence;
+using AiReap.Application.RequirementSources;
 using AiReap.Domain.Entities;
 using AiReap.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -34,6 +35,10 @@ public class AiReapDbContext : IdentityDbContext<ApplicationUser>, IAiReapDbCont
     public DbSet<ArtifactFingerprint> ArtifactFingerprints => Set<ArtifactFingerprint>();
     public DbSet<AiChunkRun> AiChunkRuns => Set<AiChunkRun>();
     public DbSet<AiChunkRunPart> AiChunkRunParts => Set<AiChunkRunPart>();
+    public DbSet<SrsStagedRequirement> SrsStagedRequirements => Set<SrsStagedRequirement>();
+    public DbSet<SrsRequirementChange> SrsRequirementChanges => Set<SrsRequirementChange>();
+    public DbSet<SrsChangeDecision> SrsChangeDecisions => Set<SrsChangeDecision>();
+    public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
 
     // S1 - see IAiReapDbContext. Marking CurrentVersion modified (with its own value) makes EF issue
     // UPDATE [Artifacts] SET [CurrentVersion] = @v WHERE [Id] = @id AND [CurrentVersion] = @v AND
@@ -88,6 +93,32 @@ public class AiReapDbContext : IdentityDbContext<ApplicationUser>, IAiReapDbCont
                 .WithMany()
                 .HasForeignKey(s => s.ProjectId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            // SRS versions: a later version points at its document's version-1 source. Restrict (a self-
+            // reference cannot cascade on SQL Server, and an earlier version is never deleted under a later
+            // one). Version numbers are unique per document and never reused (a withdrawn number stays taken),
+            // and a document has at most one version waiting to be processed (Uploaded = 0, Processing = 1),
+            // so two concurrent uploads cannot both become V2. Version 1 has no row in either index (null).
+            b.HasOne<RequirementSource>().WithMany().HasForeignKey(s => s.DocumentGroupId).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(s => new { s.DocumentGroupId, s.VersionNumber })
+                .IsUnique()
+                .HasFilter("[DocumentGroupId] IS NOT NULL")
+                .HasDatabaseName(SrsVersionIndexes.VersionNumber);
+            b.HasIndex(s => s.DocumentGroupId)
+                .IsUnique()
+                .HasFilter("[DocumentGroupId] IS NOT NULL AND [ProcessingStatus] IN (0, 1)")
+                .HasDatabaseName(SrsVersionIndexes.OnePending);
+            b.Property(s => s.ProcessingError).HasMaxLength(2000);
+            b.Property(s => s.ProcessingStatusChangedByUserId).HasMaxLength(450);
+            // A status change is made from the status the caller read: a withdrawal and the start of processing
+            // cannot both succeed. No schema effect (a concurrency token is checked in the UPDATE's WHERE).
+            b.Property(s => s.ProcessingStatus).IsConcurrencyToken();
+            // Version 1 has none of the version columns; a later version has all of them, numbered from 2.
+            // Every existing row has none, so the constraint holds for them unchanged.
+            b.ToTable(t => t.HasCheckConstraint(
+                "CK_RequirementSources_Version",
+                "([DocumentGroupId] IS NULL AND [VersionNumber] IS NULL AND [ProcessingStatus] IS NULL) OR " +
+                "([DocumentGroupId] IS NOT NULL AND [VersionNumber] >= 2 AND [ProcessingStatus] IS NOT NULL)"));
         });
 
         builder.Entity<RequirementSourceFile>(b =>
@@ -294,6 +325,83 @@ public class AiReapDbContext : IdentityDbContext<ApplicationUser>, IAiReapDbCont
             b.Property(p => p.ParsedJson).HasColumnType("nvarchar(max)");
             b.Property(p => p.LastError).HasMaxLength(2000);
             b.HasIndex(p => new { p.AiChunkRunId, p.PartNumber }).IsUnique();
+        });
+
+        // SRS version staging (ADR-004, phase 2). Rows belong to a later version and go with it: cascade from the
+        // version's source (deleting a project deletes its sources explicitly). The change -> staged item reference
+        // does not cascade (a second cascade path to the same table is refused by SQL Server); both rows are removed by
+        // the cascade from the source. The existing artifact is referenced by id without a foreign key (as
+        // ArtifactFingerprint references its source), so a change record never blocks deleting an artifact or project.
+        builder.Entity<SrsStagedRequirement>(b =>
+        {
+            b.HasOne<RequirementSource>().WithMany().HasForeignKey(s => s.VersionSourceId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(s => new { s.VersionSourceId, s.StagingKey }).IsUnique();
+            b.HasIndex(s => s.ProjectId);
+            b.Property(s => s.StagingKey).IsRequired().HasMaxLength(200);
+            b.Property(s => s.OriginalId).HasMaxLength(100);
+            b.Property(s => s.Title).IsRequired().HasMaxLength(300);
+            b.Property(s => s.OriginalText).HasColumnType("nvarchar(max)");
+            b.Property(s => s.OriginalPriority).HasMaxLength(50);
+            b.Property(s => s.Category).HasMaxLength(100);
+            b.Property(s => s.SourceSection).HasMaxLength(500);
+            b.Property(s => s.PayloadJson).IsRequired().HasColumnType("nvarchar(max)");
+            b.Property(s => s.EvidenceStatus).HasMaxLength(32);
+            b.Property(s => s.ExtrasJson).HasColumnType("nvarchar(max)");
+        });
+
+        builder.Entity<SrsRequirementChange>(b =>
+        {
+            b.HasOne<RequirementSource>().WithMany().HasForeignKey(c => c.VersionSourceId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<SrsStagedRequirement>().WithMany().HasForeignKey(c => c.StagedRequirementId).OnDelete(DeleteBehavior.NoAction);
+            // One change per staged item, and at most one change per existing artifact, per version: a retry can never
+            // add a second record, and no artifact is matched twice.
+            b.HasIndex(c => new { c.VersionSourceId, c.StagedRequirementId }).IsUnique().HasFilter("[StagedRequirementId] IS NOT NULL");
+            b.HasIndex(c => new { c.VersionSourceId, c.ExistingArtifactId }).IsUnique().HasFilter("[ExistingArtifactId] IS NOT NULL");
+            b.HasIndex(c => c.ProjectId);
+            b.Property(c => c.ExistingCode).HasMaxLength(50);
+            b.Property(c => c.MatchBasis).IsRequired().HasMaxLength(20);
+            b.Property(c => c.PreviousOriginalId).HasMaxLength(100);
+            b.Property(c => c.LatestOriginalId).HasMaxLength(100);
+            b.Property(c => c.PreviousText).HasColumnType("nvarchar(max)");
+            b.Property(c => c.LatestText).HasColumnType("nvarchar(max)");
+            b.Property(c => c.Explanation).IsRequired().HasMaxLength(2000);
+            b.Property(c => c.CandidatesJson).HasColumnType("nvarchar(max)");
+
+            // Phase 3: decisions are saved from the review status they were made on (single winner, no schema change).
+            b.Property(c => c.ReviewStatus).IsConcurrencyToken();
+            b.Property(c => c.DecidedByUserId).HasMaxLength(450);
+            b.Property(c => c.ResultArtifactCode).HasMaxLength(50);
+        });
+
+        // ADR-004 phase 3 - the review audit trail. Cascades from its change only (a second cascade path from the source
+        // would be refused by SQL Server; the version reaches it through the change). RequestId is unique so a repeated
+        // request finds the decision it already made instead of deciding again.
+        builder.Entity<SrsChangeDecision>(b =>
+        {
+            b.HasOne<SrsRequirementChange>().WithMany().HasForeignKey(d => d.ChangeId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(d => d.ChangeId);
+            b.HasIndex(d => d.VersionSourceId);
+            b.HasIndex(d => d.RequestId).IsUnique().HasFilter("[RequestId] IS NOT NULL").HasDatabaseName(SrsChangeDecisionIndexes.RequestId);
+            b.Property(d => d.ReviewerUserId).IsRequired().HasMaxLength(450);
+            b.Property(d => d.ReviewerRole).IsRequired().HasMaxLength(50);
+            b.Property(d => d.Comment).HasMaxLength(2000);
+            b.Property(d => d.ResultArtifactCode).HasMaxLength(50);
+        });
+
+        // ADR-004 phase 5: persistent idempotency claims. The unique (Scope, Key) index makes a claim single-winner across
+        // requests and API instances; Attempt is the token for taking over a failed or expired claim.
+        builder.Entity<IdempotencyRecord>(b =>
+        {
+            b.HasOne<Project>().WithMany().HasForeignKey(r => r.ProjectId).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(r => new { r.Scope, r.Key }).IsUnique().HasDatabaseName(AiReap.Application.Common.IdempotencyStore.UniqueIndex);
+            b.HasIndex(r => r.ProjectId);
+            b.Property(r => r.Scope).IsRequired().HasMaxLength(64);
+            b.Property(r => r.Key).IsRequired().HasMaxLength(300);
+            b.Property(r => r.RequestHash).IsRequired().HasMaxLength(64);
+            b.Property(r => r.UserId).IsRequired().HasMaxLength(450);
+            b.Property(r => r.ErrorKind).HasMaxLength(32);
+            b.Property(r => r.ErrorMessage).HasMaxLength(2000);
+            b.Property(r => r.Attempt).IsConcurrencyToken();
         });
 
         builder.Entity<Document>(b =>

@@ -5,8 +5,8 @@ import { test } from 'node:test';
 import { ARTIFACT_STATUS } from '../src/api/types.ts';
 import { canGenerateDownstream } from '../src/lib/downstreamGeneration.ts';
 
-test('a rejected artifact offers no generation; every other status does, as before', () => {
+test('a rejected or retired artifact offers no generation; every other status does, as before', () => {
   for (const [name, status] of Object.entries(ARTIFACT_STATUS)) {
-    assert.equal(canGenerateDownstream(status), name !== 'Rejected', name);
+    assert.equal(canGenerateDownstream(status), name !== 'Rejected' && name !== 'Retired', name);
   }
 });

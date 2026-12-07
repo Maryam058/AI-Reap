@@ -29,6 +29,10 @@ public interface IAiReapDbContext
     DbSet<ArtifactFingerprint> ArtifactFingerprints { get; }
     DbSet<AiChunkRun> AiChunkRuns { get; }
     DbSet<AiChunkRunPart> AiChunkRunParts { get; }
+    DbSet<SrsStagedRequirement> SrsStagedRequirements { get; }
+    DbSet<SrsRequirementChange> SrsRequirementChanges { get; }
+    DbSet<SrsChangeDecision> SrsChangeDecisions { get; }
+    DbSet<IdempotencyRecord> IdempotencyRecords { get; }
 
     // S1 - the next SaveChangesAsync writes this tracked artifact's row even when nothing on it
     // changed, under its concurrency tokens: the save fails (DbUpdateConcurrencyException) if the row

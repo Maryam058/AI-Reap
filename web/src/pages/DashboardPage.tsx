@@ -5,7 +5,7 @@ import { artifactsApi } from '../api/artifacts';
 import { dashboardApi } from '../api/dashboard';
 import { projectsApi } from '../api/projects';
 import { lifecycleApi } from '../api/lifecycle';
-import { ARTIFACT_TYPE_VALUES, type ArtifactSummary, type Project, type ProjectLifecycleState } from '../api/types';
+import { ARTIFACT_TYPE_VALUES, isInactiveStatus, type ArtifactSummary, type Project, type ProjectLifecycleState } from '../api/types';
 import { LAST_STAGE, lifecycleProgress, LIFECYCLE_STAGES, roleLabel, STAGE_STATE_LABEL, stageLabel, stageState } from '../lib/lifecycle';
 import { BUCKET_COLOR, BUCKET_LABEL, BUCKET_ORDER, countBuckets, isRequirement, weeklyCumulative } from '../lib/requirements';
 import { firstName, formatFullDate, formatRelativeTime, greeting, statusLabel, statusVariant } from '../lib/format';
@@ -102,9 +102,9 @@ function buildStats(projects: Project[], data: ProjectData[] | null) {
   const allArtifacts = rows.flatMap((r) => r.artifacts ?? []);
   const requirements = allArtifacts.filter(isRequirement);
   const tasks = allArtifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.ImplementationTask);
-  // Planned tasks (not rejected). Whether a task is *done* lives in its work records, which have no
+  // Planned tasks (not rejected or retired). Whether a task is *done* lives in its work records, which have no
   // workspace-wide endpoint, so the dashboard makes no task-completion claim.
-  const plannedTasks = tasks.filter((t) => t.status !== 4).length;
+  const plannedTasks = tasks.filter((t) => !isInactiveStatus(t.status)).length;
   const testCases = allArtifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.TestCase);
   const nameById = new Map(rows.map((r) => [r.project.id, r.project.name]));
   // Activity is derived from real artifact timestamps; version 1 means it was created, later versions are edits.

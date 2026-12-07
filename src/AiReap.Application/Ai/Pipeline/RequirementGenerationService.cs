@@ -1,3 +1,4 @@
+using AiReap.Application.RequirementSources;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AiReap.Application.Artifacts;
@@ -13,7 +14,7 @@ using Microsoft.Extensions.Logging;
 
 namespace AiReap.Application.Ai.Pipeline;
 
-public class RequirementGenerationService : IRequirementGenerationService, IAdditionalRequirementService, IChunkRunOperation
+public class RequirementGenerationService : IRequirementGenerationService, IAdditionalRequirementService, IChunkRunOperation, ISrsVersionExtractor
 {
     internal const string PromptTemplateVersion = "RequirementGeneration-v7";
 
@@ -187,6 +188,7 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
         var source = await _db.RequirementSources.FirstOrDefaultAsync(s => s.Id == requirementSourceId, cancellationToken)
             ?? throw new KeyNotFoundException($"RequirementSource {requirementSourceId} not found.");
         await _projectAccess.EnsureMemberAsync(source.ProjectId, cancellationToken);
+        SrsVersions.EnsureWholeSourceProcessingAllowed(source);
         await AiChunkRunGuard.EnsureNoActiveRunAsync(_db, _batchSettings, source.Id, Operation, cancellationToken);
 
         // Additional requirements read what extraction saved: never extract while they are being generated.
@@ -299,6 +301,7 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
         var source = await _db.RequirementSources.FirstOrDefaultAsync(s => s.Id == requirementSourceId, cancellationToken)
             ?? throw new KeyNotFoundException($"RequirementSource {requirementSourceId} not found.");
         await _projectAccess.EnsureMemberAsync(source.ProjectId, cancellationToken);
+        SrsVersions.EnsureWholeSourceProcessingAllowed(source);
         if (Running.ContainsKey(source.Id))
         {
             throw new ConflictException("Requirement extraction is still running for this source. Additional requirements can be generated when it finishes.");
@@ -652,10 +655,414 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
         Action<ChunkRunCommitSummary>? onPrepared, CancellationToken cancellationToken)
     {
         var project = await _db.Projects.FirstAsync(p => p.Id == source.ProjectId, cancellationToken);
-        var sectionsById = SrsIdExtractor.SectionsById(source.RawText);
         var previewTitles = objectivePreview
             .GroupBy(o => o.Code, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First().Title, StringComparer.OrdinalIgnoreCase);
+
+        var prepared = await PrepareExtractionAsync(source, shownExcerpts, parsed, cancellationToken);
+        var sectionsById = prepared.SectionsById;
+        var extractedFrs = prepared.Frs;
+        var extractedNfrs = prepared.Nfrs;
+        var frEvidence = prepared.FrEvidence;
+        var nfrEvidence = prepared.NfrEvidence;
+        var frOriginal = prepared.FrOriginal;
+        var nfrOriginal = prepared.NfrOriginal;
+        var acCandidates = prepared.AcCandidates;
+        var notStated = prepared.NotStated;
+        var acNotSaved = prepared.AcNotSaved;
+        var misfiled = prepared.Misfiled;
+        List<string> CoversOf(AcceptanceCandidate c) => prepared.CoversOf(c);
+        string? CoversTextOf(AcceptanceCandidate c) => prepared.CoversTextOf(c);
+
+        var frArtifacts = new List<Artifact>();
+        var nfrArtifacts = new List<Artifact>();
+        var acArtifacts = new List<Artifact>();
+        var acNew = new List<AcceptanceCandidate>();
+        var acSkipped = 0;
+        var skipped = 0;
+
+        await ArtifactPersistence.SaveAsync(_db, async ct =>
+        {
+            var now = DateTime.UtcNow;
+            frArtifacts = [];
+            nfrArtifacts = [];
+            acArtifacts = [];
+            acNew = [];
+            acSkipped = 0;
+            skipped = 0;
+
+            var (objectives, _) = await BusinessObjectives.StageAsync(_db, project.Id, project.Objectives, _currentUser.UserId, ct);
+            var existing = await ArtifactFingerprints.ExistingAsync(
+                _db, source.Id, [ArtifactType.FunctionalRequirement, ArtifactType.NonFunctionalRequirement], ct);
+
+            // A requirement the source identifies is extracted once per source, ever: not again when its
+            // ID is already some saved requirement's OriginalId (in any status - a rejected one stays
+            // rejected) or cited by a saved requirement that is not rejected (made before v5), nor twice in
+            // one run. One without an ID is skipped when its source words are a saved or earlier one's.
+            var saved = await SavedRequirementsAsync(source.Id, ct);
+            var takenIds = saved.Where(r => r.OriginalId is not null).Select(r => r.OriginalId!)
+                .Concat(saved.Where(r => r.Status != ArtifactStatus.Rejected).SelectMany(r => r.SourceIds))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var takenTexts = saved.Select(r => r.OriginalText).OfType<string>().Select(AiResultMerge.Key).Where(k => k.Length > 0).ToList();
+
+            // Same source words: equal, or one contains the other when the shorter has at least MinSameWords
+            // words (so a two-word fragment never swallows a longer, different statement).
+            const int MinSameWords = 4;
+            static bool SameWords(string a, string b) => SameSourceWords(a, b, MinSameWords);
+
+            bool AlreadyExtracted(RequirementExtraction.Original original)
+            {
+                if (original.Id is { } id) return !takenIds.Add(id);
+                if (original.Text is null) return false;
+                var key = AiResultMerge.Key(original.Text);
+                if (takenTexts.Any(t => SameWords(t, key))) return true;
+                takenTexts.Add(key);
+                return false;
+            }
+
+            var newFrs = new List<(FunctionalRequirementItem Item, string Fingerprint)>();
+            foreach (var item in extractedFrs)
+            {
+                var fingerprint = ArtifactFingerprints.ForFunctional(item.Actor, item.Title, item.Preconditions, item.Inputs, item.Processing, item.ExpectedResult);
+                if (!existing.Contains((ArtifactType.FunctionalRequirement, fingerprint)) && !AlreadyExtracted(frOriginal[item])
+                    && existing.Add((ArtifactType.FunctionalRequirement, fingerprint))) newFrs.Add((item, fingerprint));
+                else skipped++;
+            }
+
+            var newNfrs = new List<(NonFunctionalRequirementItem Item, string Fingerprint)>();
+            foreach (var item in extractedNfrs)
+            {
+                var fingerprint = ArtifactFingerprints.ForNonFunctional(item.Category, item.Title, item.Description, item.TargetValue);
+                if (!existing.Contains((ArtifactType.NonFunctionalRequirement, fingerprint)) && !AlreadyExtracted(nfrOriginal[item])
+                    && existing.Add((ArtifactType.NonFunctionalRequirement, fingerprint))) newNfrs.Add((item, fingerprint));
+                else skipped++;
+            }
+
+            var frCodes = await ArtifactCodeGenerator.ReserveCodesAsync(_db, source.ProjectId, ArtifactType.FunctionalRequirement, newFrs.Count, ct);
+            for (var i = 0; i < newFrs.Count; i++)
+            {
+                var (item, fingerprint) = newFrs[i];
+                var payload = FunctionalPayload(item, frOriginal[item], frEvidence[item], sectionsById);
+                var artifact = CreateArtifact(source, ArtifactType.FunctionalRequirement, frCodes[i], item.Title,
+                    ParsePriority(item.Priority), JsonSerializer.Serialize(payload), now);
+                Add(artifact, fingerprint, now);
+                frArtifacts.Add(artifact);
+            }
+
+            var nfrCodes = await ArtifactCodeGenerator.ReserveCodesAsync(_db, source.ProjectId, ArtifactType.NonFunctionalRequirement, newNfrs.Count, ct);
+            for (var i = 0; i < newNfrs.Count; i++)
+            {
+                var (item, fingerprint) = newNfrs[i];
+                var payload = NonFunctionalPayload(item, nfrOriginal[item], nfrEvidence[item], sectionsById);
+                var artifact = CreateArtifact(source, ArtifactType.NonFunctionalRequirement, nfrCodes[i], item.Title,
+                    priority: null, JsonSerializer.Serialize(payload), now);
+                Add(artifact, fingerprint, now);
+                nfrArtifacts.Add(artifact);
+            }
+
+            // FR -DerivedFrom-> BO: the requirement exists to serve that objective. The model cited
+            // the previewed codes; an objective recorded just now is matched by that code's title.
+            for (var i = 0; i < newFrs.Count; i++)
+            {
+                var titles = newFrs[i].Item.BusinessObjectiveCodes
+                    .Select(c => previewTitles.GetValueOrDefault(c.Trim()))
+                    .OfType<string>()
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                GenerationSupport.LinkToRelated(_db, frArtifacts[i], objectives.Where(o => titles.Contains(o.Title)),
+                    RelationshipType.DerivedFrom, now);
+            }
+
+            await LinkDependenciesAsync(source.Id, frArtifacts, newFrs.Select(f => f.Item.DependsOnSourceIds).ToList(), now, ct);
+
+            // v6 — stated acceptance criteria, once per source ID ever (any status: a rejected one stays
+            // rejected), or once per source words when the source gives none; never as FR/NFR.
+            var savedAcs = await SavedAcceptanceCriteriaAsync(source.Id, ct);
+            var takenAcIds = savedAcs.Where(a => a.OriginalId is not null).Select(a => a.OriginalId!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var takenAcTexts = savedAcs.Select(a => a.OriginalText).OfType<string>().Select(AiResultMerge.Key).Where(k => k.Length > 0).ToList();
+            var existingAcs = await ArtifactFingerprints.ExistingAsync(_db, source.Id, [ArtifactType.RequirementAcceptanceCriterion], ct);
+            var acFingerprints = new List<string>();
+            foreach (var candidate in acCandidates)
+            {
+                var duplicate = candidate.Original.Id is { } acId
+                    ? !takenAcIds.Add(acId)
+                    : takenAcTexts.Any(t => SameWords(t, AiResultMerge.Key(candidate.Original.Text!)));
+                var fingerprint = ArtifactFingerprints.ForRequirementAcceptanceCriterion(candidate.Original.Id, AiResultMerge.Key(candidate.Original.Text!));
+                if (duplicate || !existingAcs.Add((ArtifactType.RequirementAcceptanceCriterion, fingerprint)))
+                {
+                    acSkipped++;
+                    continue;
+                }
+
+                if (candidate.Original.Id is null) takenAcTexts.Add(AiResultMerge.Key(candidate.Original.Text!));
+                acNew.Add(candidate);
+                acFingerprints.Add(fingerprint);
+            }
+
+            var acCodes = await ArtifactCodeGenerator.ReserveCodesAsync(_db, source.ProjectId, ArtifactType.RequirementAcceptanceCriterion, acNew.Count, ct);
+            for (var i = 0; i < acNew.Count; i++)
+            {
+                var candidate = acNew[i];
+                var payload = AcceptancePayload(candidate, CoversOf(candidate), CoversTextOf(candidate), sectionsById);
+                var artifact = CreateArtifact(source, ArtifactType.RequirementAcceptanceCriterion, acCodes[i], AcceptanceTitle(candidate),
+                    priority: null, JsonSerializer.Serialize(payload), now);
+                Add(artifact, acFingerprints[i], now);
+                acArtifacts.Add(artifact);
+            }
+
+            var created = frArtifacts.Concat(nfrArtifacts).Concat(acArtifacts).Select(a => a.Id).ToList();
+            GenerationSupport.AddExecutions(
+                _db, source.ProjectId, "RequirementGeneration", PromptTemplateVersion, _currentUser.UserId,
+                model, source.Id.ToString(), rawResponse, now, created);
+            onPrepared?.Invoke(new ChunkRunCommitSummary(created, skipped));
+        }, cancellationToken);
+
+        if (skipped > 0)
+        {
+            _logger.LogInformation(
+                "RequirementGeneration for source {SourceId}: {Skipped} generated requirements already existed and were not saved again.",
+                source.Id, skipped);
+        }
+
+        // P0-4 — after the save, against every requirement saved for the source (this run's and
+        // earlier ones), so a re-run that only found duplicates reports the same coverage.
+        var coverage = await SourceIdCoverage.ForSourceAsync(_db, source, cancellationToken);
+        if (coverage.Status == SourceIdCoverage.Incomplete)
+        {
+            _logger.LogWarning(
+                "RequirementGeneration for source {SourceId}: {Uncovered} of {Defined} requirement IDs in the source are cited by no saved requirement ({Ids}).",
+                source.Id, coverage.Uncovered.Count, coverage.DefinedCount, string.Join(", ", coverage.Uncovered));
+        }
+
+        var result = new GenerateRequirementsResult(
+            frArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList(),
+            nfrArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList(),
+            skipped,
+            coverage)
+        {
+            NotStatedItems = notStated,
+            AcceptanceCriteria = acArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList(),
+            SkippedAcceptanceCriteria = acSkipped,
+            UnsavedAcceptanceCriteria = acNotSaved,
+            AcceptanceCriteriaListedAsRequirements = misfiled
+        };
+        return (result, new ChunkRunCommitSummary(frArtifacts.Concat(nfrArtifacts).Concat(acArtifacts).Select(a => a.Id).ToList(), skipped, coverage));
+    }
+
+    // ---- SRS versions: extraction into staging (ADR-004, phase 2) ---------------------------------
+
+    internal const string StagingOperationType = "SrsVersionExtraction";
+
+    // Same source words: equal, or one contains the other when the shorter has at least minWords words.
+    private static bool SameSourceWords(string a, string b, int minWords)
+    {
+        var (shorter, longer) = a.Length <= b.Length ? (a, b) : (b, a);
+        return shorter == longer
+               || (shorter.Count(c => c == ' ') + 1 >= minWords && longer.Contains(shorter, StringComparison.Ordinal));
+    }
+
+    // A later version of an SRS document, read the way extraction reads any document - the same prompt, AI call, merge
+    // of parts, verbatim-word and evidence checks (PrepareExtractionAsync) and payloads - but nothing is saved: the
+    // items are returned for staging (SrsVersionProcessingService). Every item the whole document states is returned
+    // once (by its ID, or by its words when it has none), unchanged or not; the comparison decides what is new.
+    // Extraction never generates: items only the model infers (NotStated) and any suggestions in the response are left out.
+    public async Task<StagedExtraction> ExtractForStagingAsync(RequirementSource version, CancellationToken cancellationToken = default)
+    {
+        var (inputs, _) = await BuildInputsAsync(version, retrieve: true, cancellationToken);
+        var parts = await GenerationSupport.CallAiAndParseChunkedAsync<GenerationAiResponse, GenerationPartAiResponse>(
+            _chatClient, _logger, StagingOperationType, version.Id.ToString(), SystemPrompt, version.RawText, cancellationToken,
+            fixedContext: inputs.FixedContext,
+            sharedContext: inputs.Shared,
+            knownArtifactCodes: inputs.KnownCodes,
+            knownSourceReferences: inputs.KnownReferences,
+            validateSourceIds: true,
+            stageOutput: true);
+        var (parsed, rawResponse, model, _) = Merge(parts, _logger);
+        var prepared = await PrepareExtractionAsync(version, inputs.KnownReferences, parsed, cancellationToken);
+
+        var items = new List<StagedExtractionItem>();
+        var takenKeys = new HashSet<string>(StringComparer.Ordinal);
+        var takenTexts = new List<string>();
+        var repeated = 0;
+
+        // Once per ID (or per source words when there is none) in this document: a requirement listed twice - two parts
+        // of the response, or a summary repeating it - is staged once.
+        bool Take(StagedRequirementKind kind, RequirementExtraction.Original original, out string key)
+        {
+            var words = original.Text is null ? string.Empty : AiResultMerge.Key(original.Text);
+            key = original.Id is { } id ? SrsStaging.IdKey(id) : SrsStaging.TextKey(kind, words);
+            if (original.Id is null && words.Length > 0 && takenTexts.Any(t => SameSourceWords(t, words, 4)))
+            {
+                repeated++;
+                return false;
+            }
+
+            if (!takenKeys.Add(key))
+            {
+                repeated++;
+                return false;
+            }
+
+            if (words.Length > 0) takenTexts.Add(words);
+            return true;
+        }
+
+        static string? Extras(string? priority, IEnumerable<string>? objectiveCodes)
+        {
+            var codes = objectiveCodes?.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).ToList() ?? [];
+            return priority is null && codes.Count == 0 ? null : JsonSerializer.Serialize(new { priority, businessObjectiveCodes = codes });
+        }
+
+        foreach (var item in prepared.Frs)
+        {
+            var original = prepared.FrOriginal[item];
+            if (!Take(StagedRequirementKind.Functional, original, out var key)) continue;
+            var payload = FunctionalPayload(item, original, prepared.FrEvidence[item], prepared.SectionsById);
+            items.Add(new StagedExtractionItem(StagedRequirementKind.Functional, key, original.Id, item.Title, original.Text, original.Priority,
+                null, payload.SourceSection, JsonSerializer.Serialize(payload), payload.EvidenceStatus, Extras(item.Priority, item.BusinessObjectiveCodes)));
+        }
+
+        foreach (var item in prepared.Nfrs)
+        {
+            var original = prepared.NfrOriginal[item];
+            if (!Take(StagedRequirementKind.NonFunctional, original, out var key)) continue;
+            var payload = NonFunctionalPayload(item, original, prepared.NfrEvidence[item], prepared.SectionsById);
+            items.Add(new StagedExtractionItem(StagedRequirementKind.NonFunctional, key, original.Id, item.Title, original.Text, original.Priority,
+                payload.Category, payload.SourceSection, JsonSerializer.Serialize(payload), payload.EvidenceStatus, null));
+        }
+
+        foreach (var candidate in prepared.AcCandidates)
+        {
+            if (!Take(StagedRequirementKind.AcceptanceCriterion, candidate.Original, out var key)) continue;
+            var payload = AcceptancePayload(candidate, prepared.CoversOf(candidate), prepared.CoversTextOf(candidate), prepared.SectionsById);
+            items.Add(new StagedExtractionItem(StagedRequirementKind.AcceptanceCriterion, key, candidate.Original.Id, AcceptanceTitle(candidate),
+                candidate.Original.Text, null, null, payload.SourceSection, JsonSerializer.Serialize(payload), payload.EvidenceStatus, null));
+        }
+
+        var ignoredSuggestions = parsed.SuggestedRequirements.Count(x => !string.IsNullOrWhiteSpace(x.Title));
+        _logger.LogInformation(
+            "SRS version {VersionId}: {Items} items extracted for staging ({Repeated} repeats, {NotStated} not stated, {Ignored} suggestions ignored).",
+            version.Id, items.Count, repeated, prepared.NotStated, ignoredSuggestions);
+
+        return new StagedExtraction(items, rawResponse, model, PromptTemplateVersion, prepared.NotStated, ignoredSuggestions, repeated,
+            prepared.AcNotSaved, prepared.Misfiled);
+    }
+
+    // The payloads extraction saves (PersistAsync) and SRS version staging stores (ExtractForStagingAsync): one place.
+    private static FunctionalRequirementPayload FunctionalPayload(
+        FunctionalRequirementItem item, RequirementExtraction.Original original, (string Status, List<EvidenceQuotePayload> Quotes) evidence,
+        IReadOnlyDictionary<string, string> sectionsById)
+    {
+        var (evidenceStatus, quotes) = evidence;
+        return new FunctionalRequirementPayload
+        {
+            Actor = item.Actor,
+            Preconditions = item.Preconditions,
+            Inputs = item.Inputs,
+            Processing = item.Processing,
+            ExpectedResult = item.ExpectedResult,
+            Dependencies = item.Dependencies,
+            SourceReferences = item.SourceReferences,
+            SourceIds = Clean(WithOriginal(original, item.SourceIds)),
+            DependsOnSourceIds = Clean(item.DependsOnSourceIds),
+            SourceSection = original.Passage?.Heading ?? Section(WithOriginal(original, item.SourceIds), item.PartSection, sectionsById),
+            Description = Blank(item.Description),
+            Provenance = RequirementExtraction.ProvenanceOf(item.RequirementOrigin),
+            OriginalId = original.Id,
+            OriginalText = original.Text,
+            OriginalPriority = original.Priority,
+            OriginalPassage = original.Passage,
+            RequirementOrigin = item.RequirementOrigin,
+            DerivationNote = item.DerivationNote,
+            AssumedClarifications = Clean(item.AssumedClarifications),
+            Evidence = quotes,
+            EvidenceStatus = evidenceStatus,
+            UnsupportedNumbers = RequirementEvidence.UnsupportedNumbers(
+                RequirementEvidence.FunctionalClaim(item.Preconditions, item.Inputs, item.Processing, item.ExpectedResult), quotes),
+            EvidenceCheck = RequirementEvidence.CheckVersion
+        };
+    }
+
+    private static NonFunctionalRequirementPayload NonFunctionalPayload(
+        NonFunctionalRequirementItem item, RequirementExtraction.Original original, (string Status, List<EvidenceQuotePayload> Quotes) evidence,
+        IReadOnlyDictionary<string, string> sectionsById)
+    {
+        var (evidenceStatus, quotes) = evidence;
+
+        // REAP-011/REAP-045: assumption status is decided here, not trusted from the model -
+        // any NFR with a target value is a proposed assumption until a human confirms it,
+        // whatever its targetOrigin or TargetSupport says.
+        return new NonFunctionalRequirementPayload
+        {
+            Category = item.Category,
+            Description = item.Description,
+            TargetValue = item.TargetValue,
+            AssumptionStatus = string.IsNullOrWhiteSpace(item.TargetValue) ? null : "proposed_assumption",
+            SourceIds = Clean(WithOriginal(original, item.SourceIds)),
+            SourceSection = original.Passage?.Heading ?? Section(WithOriginal(original, item.SourceIds), item.PartSection, sectionsById),
+            Provenance = RequirementExtraction.ProvenanceOf(item.RequirementOrigin),
+            OriginalId = original.Id,
+            OriginalText = original.Text,
+            OriginalPriority = original.Priority,
+            OriginalPassage = original.Passage,
+            OriginalCategory = Blank(item.OriginalCategory) is { } stated && !stated.Equals(item.Category, StringComparison.OrdinalIgnoreCase) ? stated : null,
+            RequirementOrigin = item.RequirementOrigin,
+            DerivationNote = item.DerivationNote,
+            AssumedClarifications = Clean(item.AssumedClarifications),
+            Evidence = quotes,
+            EvidenceStatus = evidenceStatus,
+            UnsupportedNumbers = RequirementEvidence.UnsupportedNumbers(
+                RequirementEvidence.NonFunctionalClaim(item.Description, item.TargetValue), quotes),
+            EvidenceCheck = RequirementEvidence.CheckVersion,
+            TargetOrigin = item.TargetOrigin,
+            TargetSupport = RequirementEvidence.TargetSupportFor(item.TargetOrigin, item.TargetValue, quotes)
+        };
+    }
+
+    private static RequirementAcceptanceCriterionPayload AcceptancePayload(
+        AcceptanceCandidate candidate, List<string> covers, string? coversText, IReadOnlyDictionary<string, string> sectionsById)
+    {
+        var original = candidate.Original;
+        return new RequirementAcceptanceCriterionPayload
+        {
+            Description = original.Text,
+            SourceIds = original.Id is null ? [] : [original.Id],
+            CoversSourceIds = covers,
+            Covers = coversText,
+            SourceSection = original.Passage?.Heading ?? Section(original.Id is null ? [] : [original.Id], candidate.PartSection, sectionsById),
+            RequirementOrigin = "explicit",
+            Evidence = candidate.Evidence.Quotes,
+            EvidenceStatus = candidate.Evidence.Status,
+            EvidenceCheck = RequirementEvidence.CheckVersion,
+            Provenance = RequirementProvenanceFields.Srs,
+            OriginalId = original.Id,
+            OriginalText = original.Text,
+            OriginalPassage = original.Passage
+        };
+    }
+
+    // What an extraction response states, resolved against the source before anything is saved: the items the source
+    // states (not inferred ones - NotStated), each with its verified original words, passage and checked evidence, and the
+    // stated acceptance criteria (with requirement IDs filed as criteria moved to them). Shared by artifact persistence
+    // (PersistAsync) and SRS version staging (ExtractForStagingAsync), so both read a document the same way.
+    private sealed record PreparedExtraction(
+        IReadOnlyDictionary<string, string> SectionsById,
+        List<FunctionalRequirementItem> Frs,
+        List<NonFunctionalRequirementItem> Nfrs,
+        Dictionary<object, (string Status, List<EvidenceQuotePayload> Quotes)> FrEvidence,
+        Dictionary<object, (string Status, List<EvidenceQuotePayload> Quotes)> NfrEvidence,
+        Dictionary<object, RequirementExtraction.Original> FrOriginal,
+        Dictionary<object, RequirementExtraction.Original> NfrOriginal,
+        List<AcceptanceCandidate> AcCandidates,
+        int NotStated,
+        int AcNotSaved,
+        int Misfiled,
+        Func<AcceptanceCandidate, List<string>> CoversOf,
+        Func<AcceptanceCandidate, string?> CoversTextOf);
+
+    private async Task<PreparedExtraction> PrepareExtractionAsync(
+        RequirementSource source, IEnumerable<string> shownExcerpts, GenerationPartAiResponse parsed, CancellationToken cancellationToken)
+    {
+        var sectionsById = SrsIdExtractor.SectionsById(source.RawText);
 
         var citedExcerpts = parsed.FunctionalRequirements.SelectMany(i => i.Evidence)
             .Concat(parsed.NonFunctionalRequirements.SelectMany(i => i.Evidence))
@@ -776,257 +1183,9 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
                 : null;
         }
 
-        var frArtifacts = new List<Artifact>();
-        var nfrArtifacts = new List<Artifact>();
-        var acArtifacts = new List<Artifact>();
-        var acNew = new List<AcceptanceCandidate>();
-        var acSkipped = 0;
-        var skipped = 0;
-
-        await ArtifactPersistence.SaveAsync(_db, async ct =>
-        {
-            var now = DateTime.UtcNow;
-            frArtifacts = [];
-            nfrArtifacts = [];
-            acArtifacts = [];
-            acNew = [];
-            acSkipped = 0;
-            skipped = 0;
-
-            var (objectives, _) = await BusinessObjectives.StageAsync(_db, project.Id, project.Objectives, _currentUser.UserId, ct);
-            var existing = await ArtifactFingerprints.ExistingAsync(
-                _db, source.Id, [ArtifactType.FunctionalRequirement, ArtifactType.NonFunctionalRequirement], ct);
-
-            // A requirement the source identifies is extracted once per source, ever: not again when its
-            // ID is already some saved requirement's OriginalId (in any status - a rejected one stays
-            // rejected) or cited by a saved requirement that is not rejected (made before v5), nor twice in
-            // one run. One without an ID is skipped when its source words are a saved or earlier one's.
-            var saved = await SavedRequirementsAsync(source.Id, ct);
-            var takenIds = saved.Where(r => r.OriginalId is not null).Select(r => r.OriginalId!)
-                .Concat(saved.Where(r => r.Status != ArtifactStatus.Rejected).SelectMany(r => r.SourceIds))
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var takenTexts = saved.Select(r => r.OriginalText).OfType<string>().Select(AiResultMerge.Key).Where(k => k.Length > 0).ToList();
-
-            // Same source words: equal, or one contains the other when the shorter has at least MinSameWords
-            // words (so a two-word fragment never swallows a longer, different statement).
-            const int MinSameWords = 4;
-            static bool SameWords(string a, string b)
-            {
-                var (shorter, longer) = a.Length <= b.Length ? (a, b) : (b, a);
-                return shorter == longer
-                       || (shorter.Count(c => c == ' ') + 1 >= MinSameWords && longer.Contains(shorter, StringComparison.Ordinal));
-            }
-
-            bool AlreadyExtracted(RequirementExtraction.Original original)
-            {
-                if (original.Id is { } id) return !takenIds.Add(id);
-                if (original.Text is null) return false;
-                var key = AiResultMerge.Key(original.Text);
-                if (takenTexts.Any(t => SameWords(t, key))) return true;
-                takenTexts.Add(key);
-                return false;
-            }
-
-            var newFrs = new List<(FunctionalRequirementItem Item, string Fingerprint)>();
-            foreach (var item in extractedFrs)
-            {
-                var fingerprint = ArtifactFingerprints.ForFunctional(item.Actor, item.Title, item.Preconditions, item.Inputs, item.Processing, item.ExpectedResult);
-                if (!existing.Contains((ArtifactType.FunctionalRequirement, fingerprint)) && !AlreadyExtracted(frOriginal[item])
-                    && existing.Add((ArtifactType.FunctionalRequirement, fingerprint))) newFrs.Add((item, fingerprint));
-                else skipped++;
-            }
-
-            var newNfrs = new List<(NonFunctionalRequirementItem Item, string Fingerprint)>();
-            foreach (var item in extractedNfrs)
-            {
-                var fingerprint = ArtifactFingerprints.ForNonFunctional(item.Category, item.Title, item.Description, item.TargetValue);
-                if (!existing.Contains((ArtifactType.NonFunctionalRequirement, fingerprint)) && !AlreadyExtracted(nfrOriginal[item])
-                    && existing.Add((ArtifactType.NonFunctionalRequirement, fingerprint))) newNfrs.Add((item, fingerprint));
-                else skipped++;
-            }
-
-            var frCodes = await ArtifactCodeGenerator.ReserveCodesAsync(_db, source.ProjectId, ArtifactType.FunctionalRequirement, newFrs.Count, ct);
-            for (var i = 0; i < newFrs.Count; i++)
-            {
-                var (item, fingerprint) = newFrs[i];
-                var (evidenceStatus, quotes) = frEvidence[item];
-                var original = frOriginal[item];
-                var payload = new FunctionalRequirementPayload
-                {
-                    Actor = item.Actor,
-                    Preconditions = item.Preconditions,
-                    Inputs = item.Inputs,
-                    Processing = item.Processing,
-                    ExpectedResult = item.ExpectedResult,
-                    Dependencies = item.Dependencies,
-                    SourceReferences = item.SourceReferences,
-                    SourceIds = Clean(WithOriginal(original, item.SourceIds)),
-                    DependsOnSourceIds = Clean(item.DependsOnSourceIds),
-                    SourceSection = original.Passage?.Heading ?? Section(WithOriginal(original, item.SourceIds), item.PartSection, sectionsById),
-                    Description = Blank(item.Description),
-                    Provenance = RequirementExtraction.ProvenanceOf(item.RequirementOrigin),
-                    OriginalId = original.Id,
-                    OriginalText = original.Text,
-                    OriginalPriority = original.Priority,
-                    OriginalPassage = original.Passage,
-                    RequirementOrigin = item.RequirementOrigin,
-                    DerivationNote = item.DerivationNote,
-                    AssumedClarifications = Clean(item.AssumedClarifications),
-                    Evidence = quotes,
-                    EvidenceStatus = evidenceStatus,
-                    UnsupportedNumbers = RequirementEvidence.UnsupportedNumbers(
-                        RequirementEvidence.FunctionalClaim(item.Preconditions, item.Inputs, item.Processing, item.ExpectedResult), quotes),
-                    EvidenceCheck = RequirementEvidence.CheckVersion
-                };
-                var artifact = CreateArtifact(source, ArtifactType.FunctionalRequirement, frCodes[i], item.Title,
-                    ParsePriority(item.Priority), JsonSerializer.Serialize(payload), now);
-                Add(artifact, fingerprint, now);
-                frArtifacts.Add(artifact);
-            }
-
-            var nfrCodes = await ArtifactCodeGenerator.ReserveCodesAsync(_db, source.ProjectId, ArtifactType.NonFunctionalRequirement, newNfrs.Count, ct);
-            for (var i = 0; i < newNfrs.Count; i++)
-            {
-                var (item, fingerprint) = newNfrs[i];
-                var (evidenceStatus, quotes) = nfrEvidence[item];
-                var original = nfrOriginal[item];
-
-                // REAP-011/REAP-045: assumption status is decided here, not trusted from the model -
-                // any NFR with a target value is a proposed assumption until a human confirms it,
-                // whatever its targetOrigin or TargetSupport says.
-                var payload = new NonFunctionalRequirementPayload
-                {
-                    Category = item.Category,
-                    Description = item.Description,
-                    TargetValue = item.TargetValue,
-                    AssumptionStatus = string.IsNullOrWhiteSpace(item.TargetValue) ? null : "proposed_assumption",
-                    SourceIds = Clean(WithOriginal(original, item.SourceIds)),
-                    SourceSection = original.Passage?.Heading ?? Section(WithOriginal(original, item.SourceIds), item.PartSection, sectionsById),
-                    Provenance = RequirementExtraction.ProvenanceOf(item.RequirementOrigin),
-                    OriginalId = original.Id,
-                    OriginalText = original.Text,
-                    OriginalPriority = original.Priority,
-                    OriginalPassage = original.Passage,
-                    OriginalCategory = Blank(item.OriginalCategory) is { } stated && !stated.Equals(item.Category, StringComparison.OrdinalIgnoreCase) ? stated : null,
-                    RequirementOrigin = item.RequirementOrigin,
-                    DerivationNote = item.DerivationNote,
-                    AssumedClarifications = Clean(item.AssumedClarifications),
-                    Evidence = quotes,
-                    EvidenceStatus = evidenceStatus,
-                    UnsupportedNumbers = RequirementEvidence.UnsupportedNumbers(
-                        RequirementEvidence.NonFunctionalClaim(item.Description, item.TargetValue), quotes),
-                    EvidenceCheck = RequirementEvidence.CheckVersion,
-                    TargetOrigin = item.TargetOrigin,
-                    TargetSupport = RequirementEvidence.TargetSupportFor(item.TargetOrigin, item.TargetValue, quotes)
-                };
-                var artifact = CreateArtifact(source, ArtifactType.NonFunctionalRequirement, nfrCodes[i], item.Title,
-                    priority: null, JsonSerializer.Serialize(payload), now);
-                Add(artifact, fingerprint, now);
-                nfrArtifacts.Add(artifact);
-            }
-
-            // FR -DerivedFrom-> BO: the requirement exists to serve that objective. The model cited
-            // the previewed codes; an objective recorded just now is matched by that code's title.
-            for (var i = 0; i < newFrs.Count; i++)
-            {
-                var titles = newFrs[i].Item.BusinessObjectiveCodes
-                    .Select(c => previewTitles.GetValueOrDefault(c.Trim()))
-                    .OfType<string>()
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
-                GenerationSupport.LinkToRelated(_db, frArtifacts[i], objectives.Where(o => titles.Contains(o.Title)),
-                    RelationshipType.DerivedFrom, now);
-            }
-
-            await LinkDependenciesAsync(source.Id, frArtifacts, newFrs.Select(f => f.Item.DependsOnSourceIds).ToList(), now, ct);
-
-            // v6 — stated acceptance criteria, once per source ID ever (any status: a rejected one stays
-            // rejected), or once per source words when the source gives none; never as FR/NFR.
-            var savedAcs = await SavedAcceptanceCriteriaAsync(source.Id, ct);
-            var takenAcIds = savedAcs.Where(a => a.OriginalId is not null).Select(a => a.OriginalId!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var takenAcTexts = savedAcs.Select(a => a.OriginalText).OfType<string>().Select(AiResultMerge.Key).Where(k => k.Length > 0).ToList();
-            var existingAcs = await ArtifactFingerprints.ExistingAsync(_db, source.Id, [ArtifactType.RequirementAcceptanceCriterion], ct);
-            var acFingerprints = new List<string>();
-            foreach (var candidate in acCandidates)
-            {
-                var duplicate = candidate.Original.Id is { } acId
-                    ? !takenAcIds.Add(acId)
-                    : takenAcTexts.Any(t => SameWords(t, AiResultMerge.Key(candidate.Original.Text!)));
-                var fingerprint = ArtifactFingerprints.ForRequirementAcceptanceCriterion(candidate.Original.Id, AiResultMerge.Key(candidate.Original.Text!));
-                if (duplicate || !existingAcs.Add((ArtifactType.RequirementAcceptanceCriterion, fingerprint)))
-                {
-                    acSkipped++;
-                    continue;
-                }
-
-                if (candidate.Original.Id is null) takenAcTexts.Add(AiResultMerge.Key(candidate.Original.Text!));
-                acNew.Add(candidate);
-                acFingerprints.Add(fingerprint);
-            }
-
-            var acCodes = await ArtifactCodeGenerator.ReserveCodesAsync(_db, source.ProjectId, ArtifactType.RequirementAcceptanceCriterion, acNew.Count, ct);
-            for (var i = 0; i < acNew.Count; i++)
-            {
-                var candidate = acNew[i];
-                var original = candidate.Original;
-                var payload = new RequirementAcceptanceCriterionPayload
-                {
-                    Description = original.Text,
-                    SourceIds = original.Id is null ? [] : [original.Id],
-                    CoversSourceIds = CoversOf(candidate),
-                    Covers = CoversTextOf(candidate),
-                    SourceSection = original.Passage?.Heading ?? Section(original.Id is null ? [] : [original.Id], candidate.PartSection, sectionsById),
-                    RequirementOrigin = "explicit",
-                    Evidence = candidate.Evidence.Quotes,
-                    EvidenceStatus = candidate.Evidence.Status,
-                    EvidenceCheck = RequirementEvidence.CheckVersion,
-                    Provenance = RequirementProvenanceFields.Srs,
-                    OriginalId = original.Id,
-                    OriginalText = original.Text,
-                    OriginalPassage = original.Passage
-                };
-                var artifact = CreateArtifact(source, ArtifactType.RequirementAcceptanceCriterion, acCodes[i], AcceptanceTitle(candidate),
-                    priority: null, JsonSerializer.Serialize(payload), now);
-                Add(artifact, acFingerprints[i], now);
-                acArtifacts.Add(artifact);
-            }
-
-            var created = frArtifacts.Concat(nfrArtifacts).Concat(acArtifacts).Select(a => a.Id).ToList();
-            GenerationSupport.AddExecutions(
-                _db, source.ProjectId, "RequirementGeneration", PromptTemplateVersion, _currentUser.UserId,
-                model, source.Id.ToString(), rawResponse, now, created);
-            onPrepared?.Invoke(new ChunkRunCommitSummary(created, skipped));
-        }, cancellationToken);
-
-        if (skipped > 0)
-        {
-            _logger.LogInformation(
-                "RequirementGeneration for source {SourceId}: {Skipped} generated requirements already existed and were not saved again.",
-                source.Id, skipped);
-        }
-
-        // P0-4 — after the save, against every requirement saved for the source (this run's and
-        // earlier ones), so a re-run that only found duplicates reports the same coverage.
-        var coverage = await SourceIdCoverage.ForSourceAsync(_db, source, cancellationToken);
-        if (coverage.Status == SourceIdCoverage.Incomplete)
-        {
-            _logger.LogWarning(
-                "RequirementGeneration for source {SourceId}: {Uncovered} of {Defined} requirement IDs in the source are cited by no saved requirement ({Ids}).",
-                source.Id, coverage.Uncovered.Count, coverage.DefinedCount, string.Join(", ", coverage.Uncovered));
-        }
-
-        var result = new GenerateRequirementsResult(
-            frArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList(),
-            nfrArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList(),
-            skipped,
-            coverage)
-        {
-            NotStatedItems = notStated,
-            AcceptanceCriteria = acArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList(),
-            SkippedAcceptanceCriteria = acSkipped,
-            UnsavedAcceptanceCriteria = acNotSaved,
-            AcceptanceCriteriaListedAsRequirements = misfiled
-        };
-        return (result, new ChunkRunCommitSummary(frArtifacts.Concat(nfrArtifacts).Concat(acArtifacts).Select(a => a.Id).ToList(), skipped, coverage));
+        return new PreparedExtraction(
+            sectionsById, extractedFrs, extractedNfrs, frEvidence!, nfrEvidence!, frOriginal!, nfrOriginal!, acCandidates,
+            notStated, acNotSaved, misfiled, CoversOf, CoversTextOf);
     }
 
     // The FR/NFR saved for a source, as the extraction and suggestion checks need them.

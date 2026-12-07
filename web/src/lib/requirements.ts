@@ -1,6 +1,6 @@
 import { ARTIFACT_TYPE_VALUES, type ArtifactSummary } from '../api/types';
 
-export type RequirementBucket = 'draft' | 'review' | 'approved' | 'completed' | 'rejected';
+export type RequirementBucket = 'draft' | 'review' | 'approved' | 'completed' | 'rejected' | 'retired';
 
 export const BUCKET_LABEL: Record<RequirementBucket, string> = {
   draft: 'Draft',
@@ -8,6 +8,7 @@ export const BUCKET_LABEL: Record<RequirementBucket, string> = {
   approved: 'Approved',
   completed: 'Completed',
   rejected: 'Rejected',
+  retired: 'Retired',
 };
 
 export const BUCKET_COLOR: Record<RequirementBucket, string> = {
@@ -16,11 +17,12 @@ export const BUCKET_COLOR: Record<RequirementBucket, string> = {
   approved: 'var(--chart-1)',
   completed: 'var(--chart-success)',
   rejected: 'var(--chart-danger)',
+  retired: 'var(--chart-grid)',
 };
 
-export const BUCKET_ORDER: RequirementBucket[] = ['draft', 'review', 'approved', 'completed', 'rejected'];
+export const BUCKET_ORDER: RequirementBucket[] = ['draft', 'review', 'approved', 'completed', 'rejected', 'retired'];
 
-/** Maps the backend artifact status (0 AI Generated … 6 Verified) onto the buckets shown in charts. */
+/** Maps the backend artifact status (0 AI Generated … 7 Retired) onto the buckets shown in charts. */
 export function bucketOf(status: number): RequirementBucket {
   switch (status) {
     case 2:
@@ -32,6 +34,8 @@ export function bucketOf(status: number): RequirementBucket {
       return 'completed';
     case 4:
       return 'rejected';
+    case 7:
+      return 'retired';
     default:
       return 'draft';
   }
@@ -47,7 +51,7 @@ export const isRequirement = (a: ArtifactSummary) =>
 export const isDraftBucket = (a: ArtifactSummary) => bucketOf(a.status) === 'draft';
 
 export function countBuckets(items: ArtifactSummary[]): Record<RequirementBucket, number> {
-  const out: Record<RequirementBucket, number> = { draft: 0, review: 0, approved: 0, completed: 0, rejected: 0 };
+  const out: Record<RequirementBucket, number> = { draft: 0, review: 0, approved: 0, completed: 0, rejected: 0, retired: 0 };
   for (const a of items) out[bucketOf(a.status)]++;
   return out;
 }

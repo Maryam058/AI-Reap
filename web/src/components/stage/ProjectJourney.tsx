@@ -44,8 +44,9 @@ function stageFigure(key: StageKey, d: JourneyData): string | null {
     }
     case 'traceability':
       if (!d.matrix) return null;
-      if (d.matrix.length === 0) return 'No requirements to trace yet';
-      return `${d.matrix.filter((r) => r.testCases.length > 0).length} of ${d.matrix.length} requirements linked to tests`;
+      const active = d.matrix.filter((r) => !r.retired);
+      if (active.length === 0) return 'No requirements to trace yet';
+      return `${active.filter((r) => r.testCases.length > 0).length} of ${active.length} requirements linked to tests`;
     case 'copilot':
       return 'Ask anything about this project';
     case 'review':

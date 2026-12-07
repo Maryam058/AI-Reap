@@ -16,7 +16,8 @@ namespace AiReap.Application.Ai.Pipeline;
 // again. Downstream artifacts generated before a rejection are not touched.
 public static class GenerationInputs
 {
-    private static readonly Expression<Func<Artifact, bool>> Eligible = a => a.Status != ArtifactStatus.Rejected;
+    // A retired requirement (ADR-004) is never an input again: unlike a rejection it is final.
+    private static readonly Expression<Func<Artifact, bool>> Eligible = a => a.Status != ArtifactStatus.Rejected && a.Status != ArtifactStatus.Retired;
     private static readonly Func<Artifact, bool> EligibleCompiled = Eligible.Compile();
 
     public static bool IsEligible(Artifact artifact) => EligibleCompiled(artifact);

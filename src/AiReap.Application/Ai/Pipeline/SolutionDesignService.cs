@@ -1,3 +1,4 @@
+using AiReap.Application.RequirementSources;
 using System.Text.Json;
 using AiReap.Application.Artifacts;
 using AiReap.Application.Artifacts.Payloads;
@@ -58,6 +59,7 @@ public class SolutionDesignService : ISolutionDesignService
     {
         var source = await GenerationSupport.LoadSourceAsync(_db, requirementSourceId, cancellationToken);
         await _projectAccess.EnsureMemberAsync(source.ProjectId, cancellationToken);
+        SrsVersions.EnsureWholeSourceProcessingAllowed(source);
         await GenerationInputs.EnsureNotAllRejectedAsync(_db, requirementSourceId, "design against", cancellationToken);
         var functionalRequirements = await GenerationSupport.LoadGenerationInputsAsync(_db, requirementSourceId, ArtifactType.FunctionalRequirement, cancellationToken);
         var context = await ClarificationContextBuilder.BuildAsync(_db, requirementSourceId, cancellationToken);

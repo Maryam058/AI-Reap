@@ -3,9 +3,9 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { traceabilityApi } from '../api/traceability';
 import { artifactsApi } from '../api/artifacts';
-import { ARTIFACT_STATUS, type TraceRef, type TraceabilityGaps, type TraceabilityOrphan, type TraceabilityRow } from '../api/types';
+import { isInactiveStatus, type TraceRef, type TraceabilityGaps, type TraceabilityOrphan, type TraceabilityRow } from '../api/types';
 import { apiErrorText } from '../lib/errors';
-import { testCoveragePercent } from '../lib/coverage';
+import { activeRows, testCoveragePercent } from '../lib/coverage';
 import { artifactTypeName } from '../lib/lifecycleReview';
 import { gapsOf, linkCandidates, rowHasGap } from '../lib/traceabilityGaps';
 import { phasePath } from '../lib/workAreas';
@@ -15,7 +15,7 @@ import { IconArrowRight, IconLink, IconRefresh } from './icons';
 
 // §21 chain: Business Objective -> Requirement -> Story -> Acceptance Criteria -> Design -> Task -> Test.
 // The objective column is rendered before the requirement column; the rest follow it.
-const COLUMNS: { key: keyof Omit<TraceabilityRow, 'functionalRequirementId' | 'functionalRequirementCode' | 'functionalRequirementTitle' | 'businessObjectives'>; label: string }[] = [
+const COLUMNS: { key: keyof Omit<TraceabilityRow, 'functionalRequirementId' | 'functionalRequirementCode' | 'functionalRequirementTitle' | 'businessObjectives' | 'retired'>; label: string }[] = [
   { key: 'businessRules', label: 'Business Rules' },
   { key: 'userStories', label: 'User Stories' },
   { key: 'acceptanceCriteria', label: 'Acceptance Criteria' },
@@ -109,7 +109,8 @@ export function TraceabilityMatrix({ projectId, onChange }: { projectId: string;
     // Rejected artifacts are never offered as link targets (the server refuses them); without the list
     // nothing is filtered and a refusal is shown on the row, as before.
     void artifactsApi.listForProject(projectId, token).then(
-      (all) => setRejected(new Set(all.filter((a) => a.status === ARTIFACT_STATUS.Rejected).map((a) => a.id))),
+      // Retired ones neither (ADR-004): history, nothing new is linked to them.
+      (all) => setRejected(new Set(all.filter((a) => isInactiveStatus(a.status)).map((a) => a.id))),
       () => setRejected(new Set()),
     );
     try {
@@ -143,17 +144,20 @@ export function TraceabilityMatrix({ projectId, onChange }: { projectId: string;
     );
   }
 
-  const withAny = (pick: (r: TraceabilityRow) => TraceRef[]) => rows.filter((r) => pick(r).length > 0).length;
+  // Coverage counts active requirements only; a retired one keeps its row below (history) but is no gap.
+  const active = activeRows(rows);
+  const per = (n: number) => (active.length === 0 ? 0 : Math.round((n / active.length) * 100));
+  const withAny = (pick: (r: TraceabilityRow) => TraceRef[]) => active.filter((r) => pick(r).length > 0).length;
   const flow = [
-    { label: 'Requirements', count: rows.length, covered: rows.length, pct: 100 },
-    { label: 'Design', count: rows.reduce((n, r) => n + r.designArtifacts.length, 0), covered: withAny((r) => r.designArtifacts), pct: Math.round((withAny((r) => r.designArtifacts) / rows.length) * 100) },
+    { label: 'Requirements', count: active.length, covered: active.length, pct: 100 },
+    { label: 'Design', count: active.reduce((n, r) => n + r.designArtifacts.length, 0), covered: withAny((r) => r.designArtifacts), pct: per(withAny((r) => r.designArtifacts)) },
     {
       label: 'Development',
-      count: rows.reduce((n, r) => n + r.implementationTasks.length, 0),
+      count: active.reduce((n, r) => n + r.implementationTasks.length, 0),
       covered: withAny((r) => r.implementationTasks),
-      pct: Math.round((withAny((r) => r.implementationTasks) / rows.length) * 100),
+      pct: per(withAny((r) => r.implementationTasks)),
     },
-    { label: 'Test cases', count: rows.reduce((n, r) => n + r.testCases.length, 0), covered: withAny((r) => r.testCases), pct: testCoveragePercent(rows) },
+    { label: 'Test cases', count: active.reduce((n, r) => n + r.testCases.length, 0), covered: withAny((r) => r.testCases), pct: testCoveragePercent(rows) },
   ];
 
   const summary = gapsOf(rows, gaps === 'failed' ? null : gaps);
@@ -217,7 +221,7 @@ export function TraceabilityMatrix({ projectId, onChange }: { projectId: string;
             <div className="trace-flow-node">
               <span className="trace-flow-label">{f.label}</span>
               <strong>{f.count}</strong>
-              <span className="trace-flow-cov">{i === 0 ? 'functional requirements' : `${f.covered} of ${rows.length} requirements covered`}</span>
+              <span className="trace-flow-cov">{i === 0 ? 'functional requirements' : `${f.covered} of ${active.length} requirements covered`}</span>
               <div className="progress-track" aria-hidden="true">
                 <div className="progress-fill" style={{ width: `${f.pct}%` }} />
               </div>
@@ -263,10 +267,11 @@ export function TraceabilityMatrix({ projectId, onChange }: { projectId: string;
             </thead>
             <tbody>
               {shownRows.map((row) => (
-                <tr key={row.functionalRequirementId}>
+                <tr key={row.functionalRequirementId} className={row.retired ? 'is-retired' : undefined}>
                   <Cell refs={row.businessObjectives ?? []} />
                   <th scope="row" className="sticky-col">
                     <span className="code">{row.functionalRequirementCode}</span> {row.functionalRequirementTitle}
+                    {row.retired && <span className="status-pill tone-neutral trace-retired">Retired</span>}
                   </th>
                   {COLUMNS.map((c) => (
                     <Cell key={c.key} refs={row[c.key]} />

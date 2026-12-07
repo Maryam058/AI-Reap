@@ -82,8 +82,11 @@ public class LifecycleEvidenceService : ILifecycleEvidenceService
         var relationships = await _db.ArtifactRelationships.AsNoTracking()
             .Where(r => _db.Artifacts.Any(a => a.Id == r.SourceArtifactId && ids.Contains(a.ProjectId)))
             .ToListAsync(cancellationToken);
+        // Requirement documents, not their versions: a later SRS version (pending, failed, withdrawn or processed)
+        // is the same document again, so it never adds to the count. Only the "raw requirements recorded" check
+        // reads it (count > 0), and a later version exists only beside its version 1, so readiness is unchanged.
         var sourceCounts = await _db.RequirementSources
-            .Where(s => ids.Contains(s.ProjectId))
+            .Where(s => ids.Contains(s.ProjectId) && s.DocumentGroupId == null)
             .GroupBy(s => s.ProjectId)
             .Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
@@ -186,7 +189,8 @@ public class LifecycleEvidenceService : ILifecycleEvidenceService
     {
         var project = e.Project;
         var byId = e.All.ToDictionary(a => a.Id);
-        var live = e.All.Where(a => a.Status != ArtifactStatus.Rejected).ToList();
+        // Retired requirements (ADR-004) are out of every check, as rejected ones are; their history stays.
+        var live = e.All.Where(a => !ArtifactStatusTransitions.IsInactive(a.Status)).ToList();
         List<Artifact> Of(ArtifactType type) => live.Where(a => a.ArtifactType == type).ToList();
 
         var frs = Of(ArtifactType.FunctionalRequirement);
@@ -224,8 +228,8 @@ public class LifecycleEvidenceService : ILifecycleEvidenceService
         // §15 — conflicts are never deleted; a human resolves one by rejecting one side of the pair.
         var conflictPairs = e.Relationships.Where(r =>
             r.RelationshipType is RelationshipType.ConflictsWith or RelationshipType.DuplicateOf
-            && byId.TryGetValue(r.SourceArtifactId, out var a) && a.Status != ArtifactStatus.Rejected
-            && byId.TryGetValue(r.TargetArtifactId, out var b) && b.Status != ArtifactStatus.Rejected).ToList();
+            && byId.TryGetValue(r.SourceArtifactId, out var a) && !ArtifactStatusTransitions.IsInactive(a.Status)
+            && byId.TryGetValue(r.TargetArtifactId, out var b) && !ArtifactStatusTransitions.IsInactive(b.Status)).ToList();
         var unresolvedConflicts = conflictPairs.Count;
         CheckEvidence ConflictsResolved() => Result(ExitCheckKeys.ConflictsResolved, new(Labels.ConflictsResolved, unresolvedConflicts == 0,
             unresolvedConflicts == 0 ? "No unresolved conflicts or duplicates." : $"{unresolvedConflicts} conflict/duplicate pair(s) need a human decision."),
