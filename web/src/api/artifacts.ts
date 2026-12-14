@@ -40,7 +40,14 @@ export const artifactsApi = {
   confirmNfrTarget: (artifactId: string, version: number, token: string | null) =>
     apiClient.post<ArtifactSummary>(`/api/artifacts/${artifactId}/nfr-confirmation`, { version }, token),
 
-  /** Used only by Analysis "Generate Missing Acceptance Criteria", always with onlyIfMissing: a story that already has criteria is left alone (empty result). */
+  /**
+   * User stories for one functional requirement, linked to it (Analysis: "Generate User Story" on its card). Only if
+   * missing: a requirement that already has a user story gets none (empty result, no AI call).
+   */
+  generateUserStoriesForRequirement: (functionalRequirementArtifactId: string, token: string | null) =>
+    apiClient.post<ArtifactSummary[]>(`/api/artifacts/${functionalRequirementArtifactId}/generate-user-stories`, {}, token),
+
+  /** Always called with onlyIfMissing (Analysis bulk run and a requirement card's "Generate Acceptance Criteria"): a story that already has criteria is left alone (empty result). */
   generateAcceptanceCriteria: (userStoryArtifactId: string, token: string | null, options?: { onlyIfMissing?: boolean }) =>
     apiClient.post<ArtifactSummary[]>(
       `/api/artifacts/${userStoryArtifactId}/generate-acceptance-criteria${options?.onlyIfMissing ? '?onlyIfMissing=true' : ''}`,

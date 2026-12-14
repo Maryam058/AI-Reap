@@ -124,6 +124,11 @@ public class UserStoryService : IUserStoryService
         var functionalRequirements = await GenerationSupport.LoadGenerationInputsAsync(
             _db, requirementSourceId, ArtifactType.FunctionalRequirement, cancellationToken);
 
+        // Which requirements already have a user story as this run starts. A whole-source run (asked for again after
+        // its "Generate again?" confirmation) may add stories for these, as it always has.
+        var frIds = functionalRequirements.Select(fr => fr.Id).ToList();
+        var withStoryAtStart = await RequirementsWithStoryAsync(frIds, cancellationToken);
+
         var context = await ClarificationContextBuilder.BuildAsync(_db, requirementSourceId, cancellationToken);
         var frContext = GenerationSupport.BuildFunctionalRequirementBlock(functionalRequirements);
 
@@ -136,10 +141,27 @@ public class UserStoryService : IUserStoryService
         // G2 — one save (ArtifactPersistence) of the stories not already saved for this source
         // (ArtifactFingerprints): a re-run with the same output adds nothing, and existing stories are
         // never changed. A unique-index race re-prepares against the database.
+        //
+        // Under the generation lock of every requirement of the source (the lock a requirement card, the SRS V2 step
+        // and another whole-source run take): a requirement that had no story when this run started but has one now
+        // got it from another request during the AI call, so this run adds none for it. Its links are dropped, and a
+        // story citing only such requirements is not saved. Requirements that genuinely still need a story, and
+        // those that already had one at the start, are generated for exactly as before.
         var storyArtifacts = new List<Artifact>();
         var skipped = 0;
-        await ArtifactPersistence.SaveAsync(_db, async ct =>
-            (storyArtifacts, skipped) = await PrepareStoriesAsync(source, parsed, functionalRequirements, rawResponse, ct), cancellationToken);
+        var savedMeanwhile = new HashSet<Guid>();
+        await ArtifactPersistence.SaveAsync(_db, frIds.Select(GenerationLocks.UserStoriesFor).ToList(), async ct =>
+        {
+            savedMeanwhile = (await RequirementsWithStoryAsync(frIds, ct)).Except(withStoryAtStart).ToHashSet();
+            (storyArtifacts, skipped) = await PrepareStoriesAsync(source, parsed, functionalRequirements, rawResponse, ct, savedMeanwhileFor: savedMeanwhile);
+        }, cancellationToken);
+
+        if (savedMeanwhile.Count > 0)
+        {
+            _logger.LogInformation(
+                "UserStoryGeneration for {Input}: {Count} requirement(s) got a user story from another request during the AI call; none added for them.",
+                source.Id, savedMeanwhile.Count);
+        }
 
         LogSkipped("UserStoryGeneration", source.Id, storyArtifacts.Count, skipped);
         return new GeneratedArtifacts(storyArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList(), skipped);
@@ -188,24 +210,60 @@ public class UserStoryService : IUserStoryService
             _chatClient, _logger, "UserStoryGeneration", fr.Id.ToString(), StorySystemPrompt, userPrompt, cancellationToken,
             knownArtifactCodes: [fr.Code]);
 
+        // Checked a third time under the generation lock, together with the save: another request (a second tab, a
+        // teammate, the SRS V2 step) may have saved a story for this requirement during the AI call. Then this run's
+        // stories are discarded - only the AI call is recorded - so the requirement never gets a second set.
         var storyArtifacts = new List<Artifact>();
         var skipped = 0;
-        await ArtifactPersistence.SaveAsync(_db, async ct =>
-            (storyArtifacts, skipped) = await PrepareStoriesAsync(source, parsed, [fr], rawResponse, ct, onlyFor: fr), cancellationToken);
+        var savedMeanwhile = false;
+        await ArtifactPersistence.SaveAsync(_db, GenerationLocks.UserStoriesFor(fr.Id), async ct =>
+        {
+            savedMeanwhile = await HasStoryAsync(fr.Id, ct);
+            if (savedMeanwhile)
+            {
+                (storyArtifacts, skipped) = ([], 0);
+                GenerationSupport.AddExecutions(_db, source.ProjectId, "UserStoryGeneration", IncrementalStoryPromptTemplateVersion,
+                    _currentUser.UserId, _chatClient.ModelName, fr.Id.ToString(), rawResponse, DateTime.UtcNow, []);
+                return;
+            }
+
+            (storyArtifacts, skipped) = await PrepareStoriesAsync(source, parsed, [fr], rawResponse, ct, onlyFor: fr);
+        }, cancellationToken);
+
+        if (savedMeanwhile)
+        {
+            _logger.LogInformation(
+                "UserStoryGeneration for {Input}: another request saved a user story for the requirement during the AI call; nothing saved.", fr.Id);
+        }
 
         LogSkipped("UserStoryGeneration", fr.Id, storyArtifacts.Count, skipped);
         return new GeneratedArtifacts(storyArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList(), skipped);
     }
 
     // A user story (not rejected or retired) derived from the requirement.
-    private async Task<bool> HasStoryAsync(Guid functionalRequirementId, CancellationToken cancellationToken)
+    private async Task<bool> HasStoryAsync(Guid functionalRequirementId, CancellationToken cancellationToken) =>
+        (await RequirementsWithStoryAsync([functionalRequirementId], cancellationToken)).Count > 0;
+
+    // Of these requirements, the ones with a user story (not rejected or retired) derived from them.
+    private async Task<HashSet<Guid>> RequirementsWithStoryAsync(IReadOnlyCollection<Guid> functionalRequirementIds, CancellationToken cancellationToken)
     {
-        var children = await _db.ArtifactRelationships
-            .Where(r => r.TargetArtifactId == functionalRequirementId && r.RelationshipType == RelationshipType.DerivedFrom)
-            .Select(r => r.SourceArtifactId)
+        if (functionalRequirementIds.Count == 0)
+        {
+            return [];
+        }
+
+        var links = await _db.ArtifactRelationships
+            .Where(r => functionalRequirementIds.Contains(r.TargetArtifactId) && r.RelationshipType == RelationshipType.DerivedFrom)
+            .Select(r => new { r.SourceArtifactId, r.TargetArtifactId })
             .ToListAsync(cancellationToken);
-        return await _db.Artifacts.AnyAsync(a => children.Contains(a.Id) && a.ArtifactType == ArtifactType.UserStory
-                                                 && a.Status != ArtifactStatus.Rejected && a.Status != ArtifactStatus.Retired, cancellationToken);
+        var children = links.Select(l => l.SourceArtifactId).Distinct().ToList();
+        var liveStories = (await _db.Artifacts
+                .Where(a => children.Contains(a.Id) && a.ArtifactType == ArtifactType.UserStory
+                            && a.Status != ArtifactStatus.Rejected && a.Status != ArtifactStatus.Retired)
+                .Select(a => a.Id)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+        return links.Where(l => liveStories.Contains(l.SourceArtifactId)).Select(l => l.TargetArtifactId).ToHashSet();
     }
 
     // The stories of the response not already saved for the source, added to the context with their
@@ -213,12 +271,33 @@ public class UserStoryService : IUserStoryService
     // linked to that one requirement, whatever it cited.
     private async Task<(List<Artifact> Created, int Skipped)> PrepareStoriesAsync(
         RequirementSource source, StoryAiResponse parsed, IReadOnlyList<Artifact> functionalRequirements, string rawResponse,
-        CancellationToken cancellationToken, Artifact? onlyFor = null)
+        CancellationToken cancellationToken, Artifact? onlyFor = null, IReadOnlySet<Guid>? savedMeanwhileFor = null)
     {
         var now = DateTime.UtcNow;
         var existing = await ArtifactFingerprints.ExistingAsync(_db, source.Id, [ArtifactType.UserStory], cancellationToken);
         var fresh = ArtifactFingerprints.Fresh(parsed.UserStories, ArtifactType.UserStory,
             s => ArtifactFingerprints.ForUserStory(s.Persona, s.Title, s.ValueStatement), existing, out var skipped);
+
+        // The requirements each story is linked to. Whole-source runs: never one that got a story from another request
+        // during the AI call (savedMeanwhileFor); a story that cited only such requirements is not saved (counted as
+        // skipped - its requirements are covered already). A story that cited none keeps saving as before.
+        var linksFor = new List<List<Artifact>>(fresh.Count);
+        var kept = new List<(UserStoryItem Item, string Fingerprint)>(fresh.Count);
+        foreach (var candidate in fresh)
+        {
+            var cited = onlyFor is not null ? [onlyFor] : GenerationSupport.ResolveCited(candidate.Item.RelatedRequirementCodes, functionalRequirements);
+            var links = savedMeanwhileFor is { Count: > 0 } ? cited.Where(fr => !savedMeanwhileFor.Contains(fr.Id)).ToList() : cited;
+            if (cited.Count > 0 && links.Count == 0)
+            {
+                skipped++;
+                continue;
+            }
+
+            kept.Add(candidate);
+            linksFor.Add(links);
+        }
+
+        fresh = kept;
         var codes = await ArtifactCodeGenerator.ReserveCodesAsync(
             _db, source.ProjectId, ArtifactType.UserStory, fresh.Count, cancellationToken);
 
@@ -265,7 +344,7 @@ public class UserStoryService : IUserStoryService
             });
             _db.ArtifactFingerprints.Add(ArtifactFingerprints.Record(artifact, fresh[i].Fingerprint, now));
 
-            foreach (var relatedFr in onlyFor is not null ? [onlyFor] : GenerationSupport.ResolveCited(item.RelatedRequirementCodes, functionalRequirements))
+            foreach (var relatedFr in linksFor[i])
             {
                 relationships.Add(new ArtifactRelationship
                 {
@@ -351,10 +430,33 @@ public class UserStoryService : IUserStoryService
         // G2 — one save of the criteria not already saved for this story (ArtifactFingerprints, scoped
         // to the story: the same wording under another story is a different criterion). Existing
         // criteria are never changed.
+        // Under the story's generation lock, with the save, the story's criteria are read again: with onlyIfMissing, a
+        // criterion another request saved during the AI call (a second tab, the bulk run beside a card, the SRS V2 step)
+        // means this run's criteria are discarded - only the AI call is recorded. Either way the overlap check compares
+        // against the criteria as they are now, not as they were before the call.
         var acArtifacts = new List<Artifact>();
         var skipped = 0;
-        await ArtifactPersistence.SaveAsync(_db, async ct =>
-            (acArtifacts, skipped) = await PrepareCriteriaAsync(story, parsed, rawResponse, existingCriteria, stated, ct), cancellationToken);
+        var savedMeanwhile = false;
+        await ArtifactPersistence.SaveAsync(_db, GenerationLocks.AcceptanceCriteriaFor(story.Id), async ct =>
+        {
+            var current = await ExistingCriteriaAsync(story.Id, ct);
+            savedMeanwhile = onlyIfMissing && current.Count > 0;
+            if (savedMeanwhile)
+            {
+                (acArtifacts, skipped) = ([], 0);
+                GenerationSupport.AddExecutions(_db, story.ProjectId, "AcceptanceCriteriaGeneration", AcceptanceCriteriaPromptTemplateVersion,
+                    _currentUser.UserId, _chatClient.ModelName, story.Id.ToString(), rawResponse, DateTime.UtcNow, []);
+                return;
+            }
+
+            (acArtifacts, skipped) = await PrepareCriteriaAsync(story, parsed, rawResponse, current, stated, ct);
+        }, cancellationToken);
+
+        if (savedMeanwhile)
+        {
+            _logger.LogInformation(
+                "AcceptanceCriteriaGeneration for {Input}: another request saved acceptance criteria for the story during the AI call; nothing saved.", story.Id);
+        }
 
         LogSkipped("AcceptanceCriteriaGeneration", story.Id, acArtifacts.Count, skipped);
         return new GeneratedArtifacts(acArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList(), skipped);
@@ -384,12 +486,7 @@ public class UserStoryService : IUserStoryService
     // whose Covers IDs include a source ID of one of the FRs, in code order.
     private async Task<List<Artifact>> StatedCriteriaAsync(Guid projectId, IReadOnlyCollection<Artifact> frs, CancellationToken cancellationToken)
     {
-        var frSourceIds = frs
-            .SelectMany(fr => FunctionalRequirementContext.Read(fr).SourceIds)
-            .Where(id => !string.IsNullOrWhiteSpace(id))
-            .Select(id => id.Trim())
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (frSourceIds.Count == 0)
+        if (!frs.Any(fr => StatedCriteriaCoverage.SourceIdsOf(fr).Count > 0))
         {
             return [];
         }
@@ -397,8 +494,9 @@ public class UserStoryService : IUserStoryService
         var candidates = await _db.Artifacts
             .Where(a => a.ProjectId == projectId && a.ArtifactType == ArtifactType.RequirementAcceptanceCriterion && a.Status != ArtifactStatus.Rejected && a.Status != ArtifactStatus.Retired)
             .ToListAsync(cancellationToken);
+        // The same coverage rule as the lifecycle exit checks and the bulk planner (StatedCriteriaCoverage).
         return candidates
-            .Where(a => FunctionalRequirementContext.ReadStated(a).CoversSourceIds.Any(id => frSourceIds.Contains(id.Trim())))
+            .Where(a => frs.Any(fr => StatedCriteriaCoverage.Covers(fr, [a])))
             .OrderBy(a => a.Code, StringComparer.Ordinal)
             .ToList();
     }

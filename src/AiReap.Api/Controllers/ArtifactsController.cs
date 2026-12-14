@@ -214,6 +214,18 @@ public class ArtifactsController : ControllerBase
         return created is null ? NotFound("Artifact not found or is not a UserStory.") : Ok(created);
     }
 
+    // §12 — user stories for ONE functional requirement (Analysis: "Generate User Story" on its card), each linked to it.
+    // Only if missing: a requirement that already has a user story (not rejected or retired) is left alone - no AI call,
+    // an empty list - so a repeated click or a retry never adds a second set. Nothing existing is changed.
+    [HttpPost("api/artifacts/{id:guid}/generate-user-stories")]
+    [Authorize(Roles = WriterRoles)]
+    public async Task<ActionResult> GenerateUserStoriesForRequirement(Guid id, CancellationToken cancellationToken)
+    {
+        var created = await _userStoryService.GenerateStoriesForRequirementAsync(id, cancellationToken);
+        GenerationCountHeaders.Write(Response, created);
+        return created is null ? NotFound("Artifact not found or is not a functional requirement.") : Ok(created);
+    }
+
     // §20 — only valid when id is a functional or non-functional requirement artifact.
     [HttpPost("api/artifacts/{id:guid}/generate-test-cases")]
     [Authorize(Roles = WriterOrQaRoles)]

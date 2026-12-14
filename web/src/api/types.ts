@@ -776,6 +776,10 @@ export interface RequirementAcceptanceCriterionData extends RequirementProvenanc
   description?: string | null;
   coversSourceIds?: string[];
   covers?: string | null;
+  // A criterion the SRS writes as a Given / When / Then table row: each cell word for word (absent otherwise).
+  given?: string | null;
+  when?: string | null;
+  then?: string | null;
   requirementOrigin?: string | null;
   evidence?: EvidenceQuote[];
   evidenceStatus?: 'verified' | 'unverified' | 'none' | null;
@@ -833,6 +837,14 @@ export interface SuggestedRequirementData {
   decidedAt?: string | null;
   acceptedArtifactId?: string | null;
   acceptedArtifactCode?: string | null;
+  // gapType "proposed_in_source" — an item the SRS lists as proposed and not built (not an AI suggestion): the
+  // source's own words and where they are, what exists today, and what it was if a data correction moved it.
+  provenance?: 'srs_proposed' | string | null;
+  originalText?: string | null;
+  originalPassage?: { heading?: string | null; line?: number | null; endLine?: number | null } | null;
+  sourceSection?: string | null;
+  currentState?: string | null;
+  movedFrom?: { code: string; artifactType: string; version: number } | null;
 }
 
 export interface AcceptSuggestionResult {
@@ -1255,13 +1267,28 @@ export interface ExtractionStatus {
   extracted: ExtractionKindCounts;
   otherIds: number;
   missingIds: string[];
-  ids: { id: string; kind: SourceItemKind; section: string | null; extracted: boolean; artifactCode: string | null }[];
+  // extracted / artifactCode: by an artifact of the ID's own kind. referencedBy (absent from older API versions): codes
+  // of artifacts of another kind that cite the ID while nothing of its own kind does - a reference, not an extraction.
+  // notACriterion (absent from older API versions): the SRS says this ID is not a criterion (a numbering note).
+  ids: { id: string; kind: SourceItemKind; section: string | null; extracted: boolean; artifactCode: string | null; referencedBy?: string[]; notACriterion?: boolean }[];
   suggestions: { pending: number; alreadyCovered: number; accepted: number; rejected: number; pendingFunctional: number; pendingNonFunctional: number; pendingAcceptanceCriteria: number };
   needsClarification: { openQuestions: number; unclearRequirementSuggestions: number; total: number };
   // Additional-requirements workflow (absent from older API versions): the gap analysis after extraction, and
   // where the person is - asked, declined, generating, generated or failed (retry). generated: all suggestions.
   gapAnalysis?: { state: 'not_run' | 'completed'; gaps: RequirementGap[]; hasGaps: boolean };
   additionalGeneration?: { state: AdditionalGenerationState; lastRunAt: string | null; decidedAt: string | null; generated: ExtractionKindCounts };
+  // Absent from older API versions. extracted counts SRS IDs; extractedWithoutId: extracted items that stand for no
+  // SRS ID (all of them when the SRS has no IDs). proposed: items the SRS lists as proposed and not built, never
+  // AI suggestions. otherIdList: IDs that are not FR / NFR / AC (business rules, use cases).
+  extractedWithoutId?: ExtractionKindCounts;
+  proposed?: { functional: number; nonFunctional: number; pending: number; total: number };
+  otherIdList?: string[];
+  // Absent from older API versions. Acceptance-criterion IDs the SRS itself says are not criteria (a numbering note in
+  // a criteria table): never present, missing or extracted, and not in otherIdList.
+  notCriterionIds?: string[];
+  // Absent from older API versions. Missing IDs (also in missingIds) that artifacts of another kind cite, e.g. AC IDs an
+  // FR lists: never counted as extracted.
+  referencedIds?: { id: string; kind: SourceItemKind; citedBy: string[] }[];
 }
 
 // P0-4 — GET /api/requirement-sources/{id}/source-id-coverage (refused to a user who may not read raw

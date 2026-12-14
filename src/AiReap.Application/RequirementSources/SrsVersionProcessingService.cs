@@ -253,11 +253,13 @@ public class SrsVersionProcessingService : ISrsVersionProcessingService
 
         // Requirement IDs the document itself defines that were not extracted: shown, never silently dropped.
         var inventory = SourceRequirementInventory.Build(version.RawText);
-        var stagedIds = staged.Where(s => s.OriginalId is not null).Select(s => SrsStaging.NormalizeId(s.OriginalId!)).ToHashSet(StringComparer.Ordinal);
+        // Same rule as the extraction status of a source (SourceIdCounting): an ID counts only for a staged item of its kind.
+        var counting = SourceIdCounting.Count(inventory,
+            staged.Where(s => s.OriginalId is not null)
+                .Select(s => new SourceIdCounting.Citation(SourceIdCounting.KindOf(s.Kind), s.OriginalId!, [s.OriginalId!])),
+            SrsStaging.NormalizeId);
         var stated = inventory.Items.Where(i => i.Kind != SourceRequirementInventory.Other).ToList();
-        var missing = version.ProcessingStatus == SrsVersionStatus.Processed
-            ? stated.Where(i => !stagedIds.Contains(SrsStaging.NormalizeId(i.Id))).Select(i => i.Id).ToList()
-            : [];
+        var missing = version.ProcessingStatus == SrsVersionStatus.Processed ? counting.MissingIds : [];
         var summary = version.ProcessingSummaryJson is null ? null : JsonSerializer.Deserialize<ProcessingSummary>(version.ProcessingSummaryJson);
 
         static int Order(RequirementChangeKind kind) => kind switch

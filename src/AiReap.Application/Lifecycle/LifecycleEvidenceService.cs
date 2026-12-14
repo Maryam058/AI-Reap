@@ -197,6 +197,9 @@ public class LifecycleEvidenceService : ILifecycleEvidenceService
         var approvedFrs = frs.Where(f => ArtifactStatusTransitions.IsApprovedOrLater(f.Status)).ToList();
         var stories = Of(ArtifactType.UserStory);
         var criteria = Of(ArtifactType.AcceptanceCriterion);
+        // Source IDs covered by acceptance criteria the SRS states (not rejected or retired): an FR with a user
+        // story counts as having acceptance criteria through them too (StatedCriteriaCoverage).
+        var statedCovered = StatedCriteriaCoverage.CoveredSourceIds(live);
         var designs = Of(ArtifactType.DesignArtifact);
         var tasks = Of(ArtifactType.ImplementationTask);
         var tests = Of(ArtifactType.TestCase);
@@ -283,7 +286,7 @@ public class LifecycleEvidenceService : ILifecycleEvidenceService
                 Ran(ExitCheckKeys.QualityRun, Labels.QualityRun, QualityOperation, "Requirement quality analysis"),
                 Ran(ExitCheckKeys.ConflictRun, Labels.ConflictRun, ConflictOperation, "Conflict detection"),
                 ConflictsResolved(),
-                Chain(ExitCheckKeys.StoryChain, "Every functional requirement has a story and acceptance criteria", frs, stories, criteria, designs, tasks, tests, e.Relationships, full: false, canSee)),
+                Chain(ExitCheckKeys.StoryChain, "Every functional requirement has a story and acceptance criteria", frs, stories, criteria, statedCovered, designs, tasks, tests, e.Relationships, full: false, canSee)),
 
             Stage(ProjectStatus.Design,
                 AllApproved(ExitCheckKeys.DesignApproved, Labels.DesignApproved, designs, "solution designs"),
@@ -337,7 +340,7 @@ public class LifecycleEvidenceService : ILifecycleEvidenceService
                         : TestsOf(fr) is { Count: > 0 } linked
                             ? new Gap(BlockerReasons.TestsNotPassed, "waiting on", Artifacts(linked.Where(t => !Is(t, WorkOutcome.TestPassed))))
                             : new Gap(BlockerReasons.NoTest)),
-                Chain(ExitCheckKeys.FullyTraced, Labels.FullyTraced, approvedFrs, stories, criteria, designs, tasks, tests, e.Relationships, full: true, canSee),
+                Chain(ExitCheckKeys.FullyTraced, Labels.FullyTraced, approvedFrs, stories, criteria, statedCovered, designs, tasks, tests, e.Relationships, full: true, canSee),
                 OpenNotices(ExitCheckKeys.TestingNotices, "No open impact notices", live, e.OpenNoticeArtifactIds, "artifact(s)", canSee),
                 ConflictsResolved(),
                 SourceEvidence(live, canSee)),
@@ -564,9 +567,12 @@ public class LifecycleEvidenceService : ILifecycleEvidenceService
 
     // §21 — every functional requirement traced to a story and acceptance criteria (and, when `full`,
     // on to design, task and test). Same links as TraceabilityService.GetMatrixAsync, including its
-    // source-level fallback for design artifacts.
-    private static CheckEvidence Chain(
-        string key, string label, List<Artifact> frs, List<Artifact> stories, List<Artifact> criteria, List<Artifact> designs,
+    // source-level fallback for design artifacts. Acceptance criteria are present when one of the FR's
+    // stories has a criterion, or when a criterion the SRS states covers one of the FR's source IDs
+    // (`statedCovered`, StatedCriteriaCoverage) - the rule of "Generate Missing Acceptance Criteria". The
+    // user story itself is always required.
+    public static CheckEvidence Chain(
+        string key, string label, List<Artifact> frs, List<Artifact> stories, List<Artifact> criteria, IReadOnlySet<string> statedCovered, List<Artifact> designs,
         List<Artifact> tasks, List<Artifact> tests, List<ArtifactRelationship> relationships, bool full, Func<Artifact, bool> canSee)
     {
         if (frs.Count == 0)
@@ -590,7 +596,8 @@ public class LifecycleEvidenceService : ILifecycleEvidenceService
 
             var missing = new List<string>();
             if (frStories.Count == 0) missing.Add("user story");
-            if (!relationships.Any(r => r.RelationshipType == RelationshipType.DerivedFrom && frStories.Contains(r.TargetArtifactId) && criterionIds.Contains(r.SourceArtifactId)))
+            if (!relationships.Any(r => r.RelationshipType == RelationshipType.DerivedFrom && frStories.Contains(r.TargetArtifactId) && criterionIds.Contains(r.SourceArtifactId))
+                && !StatedCriteriaCoverage.Covers(fr, statedCovered))
                 missing.Add("acceptance criteria");
             if (full)
             {

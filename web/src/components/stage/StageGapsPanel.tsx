@@ -6,6 +6,7 @@ import { stageLabel } from '../../lib/lifecycle';
 import { stageByKey, stageChecks, stageStatus, type StageGapItem, type StageKey } from '../../lib/stages';
 import { phasePath } from '../../lib/workAreas';
 import { CheckList } from '../CheckList';
+import { GenerateMissingArtifacts } from '../GenerateMissingArtifacts';
 import { IconAlert, IconArrowRight, IconCheck, IconCheckCircle, IconRefresh, IconSparkles } from '../icons';
 
 const keyOf = (i: StageGapItem<LifecycleCheck>) => `${i.lifecycleStatus}|${i.check.label}`;
@@ -137,6 +138,9 @@ export function StageGapsPanel({ stageKey }: { stageKey: StageKey }) {
           )}
         </div>
       </header>
+
+      {/* Rendered even with nothing outstanding, so the summary of a run that just filled the last gap stays. */}
+      <GenerateMissingArtifacts projectId={project.id} checks={[...gaps, ...todoOpen].map((i) => i.check)} />
 
       {byLifecycleStatus(gaps).map(([ls, checks]) => (
         <div key={`gap-${ls}`} className="stage-gaps-group">

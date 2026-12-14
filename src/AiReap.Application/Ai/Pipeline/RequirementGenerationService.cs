@@ -678,6 +678,7 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
         var nfrArtifacts = new List<Artifact>();
         var acArtifacts = new List<Artifact>();
         var acNew = new List<AcceptanceCandidate>();
+        var proposedArtifacts = new List<Artifact>();
         var acSkipped = 0;
         var skipped = 0;
 
@@ -688,6 +689,7 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
             nfrArtifacts = [];
             acArtifacts = [];
             acNew = [];
+            proposedArtifacts = [];
             acSkipped = 0;
             skipped = 0;
 
@@ -774,6 +776,68 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
 
             await LinkDependenciesAsync(source.Id, frArtifacts, newFrs.Select(f => f.Item.DependsOnSourceIds).ToList(), now, ct);
 
+            // Items the source proposes but has not built: "Proposed in the SRS (not built)" (SuggestedRequirement,
+            // gap type proposed_in_source), with the source's words, passage and checked evidence. Once per source
+            // words ever: not when a saved FR/NFR or proposed item already has those words, or the same fingerprint
+            // was recorded for an FR/NFR (an item extracted before this rule, later moved).
+            var existingProposed = await ArtifactFingerprints.ExistingAsync(_db, source.Id, [ArtifactType.SuggestedRequirement], ct);
+            var proposedTexts = (await SavedProposedTextsAsync(source.Id, ct)).Concat(takenTexts).ToList();
+            var proposedNew = new List<(SuggestedRequirementPayload Payload, string Title, ArtifactPriority? Priority, string Fingerprint)>();
+            var objectiveCodeOf = previewTitles
+                .Select(p => (Preview: p.Key, Code: objectives.FirstOrDefault(o => string.Equals(o.Title, p.Value, StringComparison.OrdinalIgnoreCase))?.Code))
+                .Where(p => p.Code is not null)
+                .ToDictionary(p => p.Preview, p => p.Code!, StringComparer.OrdinalIgnoreCase);
+            bool TakeProposed(RequirementExtraction.Original original, ArtifactType asType, string fingerprint)
+            {
+                var key = original.Text is null ? string.Empty : AiResultMerge.Key(original.Text);
+                if (key.Length == 0 || proposedTexts.Any(t => SameWords(t, key))
+                    || existing.Contains((asType, fingerprint)) || !existingProposed.Add((ArtifactType.SuggestedRequirement, fingerprint)))
+                {
+                    skipped++;
+                    return false;
+                }
+
+                proposedTexts.Add(key);
+                return true;
+            }
+
+            foreach (var item in prepared.ProposedFrs)
+            {
+                var original = frOriginal[item];
+                var fingerprint = ArtifactFingerprints.ForFunctional(item.Actor, item.Title, item.Preconditions, item.Inputs, item.Processing, item.ExpectedResult);
+                if (!TakeProposed(original, ArtifactType.FunctionalRequirement, fingerprint)) continue;
+                var payload = ProposedPayload(SuggestedRequirementPayload.Functional, original, frEvidence[item], item.RequirementOrigin,
+                    item.BusinessObjectiveCodes.Select(c => objectiveCodeOf.GetValueOrDefault(c.Trim())).OfType<string>());
+                payload.Description = Blank(item.Description);
+                payload.Actor = item.Actor;
+                payload.Preconditions = item.Preconditions;
+                payload.Inputs = item.Inputs;
+                payload.Processing = item.Processing;
+                payload.ExpectedResult = item.ExpectedResult;
+                proposedNew.Add((payload, item.Title, ParsePriority(item.Priority), fingerprint));
+            }
+
+            foreach (var item in prepared.ProposedNfrs)
+            {
+                var original = nfrOriginal[item];
+                var fingerprint = ArtifactFingerprints.ForNonFunctional(item.Category, item.Title, item.Description, item.TargetValue);
+                if (!TakeProposed(original, ArtifactType.NonFunctionalRequirement, fingerprint)) continue;
+                var payload = ProposedPayload(SuggestedRequirementPayload.NonFunctional, original, nfrEvidence[item], item.RequirementOrigin, []);
+                payload.Description = item.Description;
+                payload.Category = item.Category;
+                payload.TargetValue = Blank(item.TargetValue);
+                proposedNew.Add((payload, item.Title, null, fingerprint));
+            }
+
+            var proposedCodes = await ArtifactCodeGenerator.ReserveCodesAsync(_db, source.ProjectId, ArtifactType.SuggestedRequirement, proposedNew.Count, ct);
+            for (var i = 0; i < proposedNew.Count; i++)
+            {
+                var (payload, title, priority, fingerprint) = proposedNew[i];
+                var artifact = CreateArtifact(source, ArtifactType.SuggestedRequirement, proposedCodes[i], title, priority, JsonSerializer.Serialize(payload), now);
+                Add(artifact, fingerprint, now);
+                proposedArtifacts.Add(artifact);
+            }
+
             // v6 — stated acceptance criteria, once per source ID ever (any status: a rejected one stays
             // rejected), or once per source words when the source gives none; never as FR/NFR.
             var savedAcs = await SavedAcceptanceCriteriaAsync(source.Id, ct);
@@ -809,7 +873,7 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
                 acArtifacts.Add(artifact);
             }
 
-            var created = frArtifacts.Concat(nfrArtifacts).Concat(acArtifacts).Select(a => a.Id).ToList();
+            var created = frArtifacts.Concat(nfrArtifacts).Concat(acArtifacts).Concat(proposedArtifacts).Select(a => a.Id).ToList();
             GenerationSupport.AddExecutions(
                 _db, source.ProjectId, "RequirementGeneration", PromptTemplateVersion, _currentUser.UserId,
                 model, source.Id.ToString(), rawResponse, now, created);
@@ -843,7 +907,8 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
             AcceptanceCriteria = acArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList(),
             SkippedAcceptanceCriteria = acSkipped,
             UnsavedAcceptanceCriteria = acNotSaved,
-            AcceptanceCriteriaListedAsRequirements = misfiled
+            AcceptanceCriteriaListedAsRequirements = misfiled,
+            ProposedInSource = proposedArtifacts.Select(ArtifactResponseMapper.ToResponse).ToList()
         };
         return (result, new ChunkRunCommitSummary(frArtifacts.Concat(nfrArtifacts).Concat(acArtifacts).Select(a => a.Id).ToList(), skipped, coverage));
     }
@@ -939,12 +1004,14 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
         }
 
         var ignoredSuggestions = parsed.SuggestedRequirements.Count(x => !string.IsNullOrWhiteSpace(x.Title));
+        var proposed = prepared.ProposedFrs.Count + prepared.ProposedNfrs.Count;
         _logger.LogInformation(
-            "SRS version {VersionId}: {Items} items extracted for staging ({Repeated} repeats, {NotStated} not stated, {Ignored} suggestions ignored).",
-            version.Id, items.Count, repeated, prepared.NotStated, ignoredSuggestions);
+            "SRS version {VersionId}: {Items} items extracted for staging ({Repeated} repeats, {NotStated} not stated, {Ignored} suggestions ignored, " +
+            "{Proposed} proposed in the SRS and not built - never staged as requirements).",
+            version.Id, items.Count, repeated, prepared.NotStated, ignoredSuggestions, proposed);
 
         return new StagedExtraction(items, rawResponse, model, PromptTemplateVersion, prepared.NotStated, ignoredSuggestions, repeated,
-            prepared.AcNotSaved, prepared.Misfiled);
+            prepared.AcNotSaved, prepared.Misfiled) { ProposedInSource = proposed };
     }
 
     // The payloads extraction saves (PersistAsync) and SRS version staging stores (ExtractForStagingAsync): one place.
@@ -1057,7 +1124,9 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
         int AcNotSaved,
         int Misfiled,
         Func<AcceptanceCandidate, List<string>> CoversOf,
-        Func<AcceptanceCandidate, string?> CoversTextOf);
+        Func<AcceptanceCandidate, string?> CoversTextOf,
+        List<FunctionalRequirementItem> ProposedFrs,
+        List<NonFunctionalRequirementItem> ProposedNfrs);
 
     private async Task<PreparedExtraction> PrepareExtractionAsync(
         RequirementSource source, IEnumerable<string> shownExcerpts, GenerationPartAiResponse parsed, CancellationToken cancellationToken)
@@ -1134,7 +1203,9 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
         foreach (var item in parsed.StatedAcceptanceCriteria)
         {
             var original = extraction.Resolve(item.OriginalId, string.IsNullOrWhiteSpace(item.OriginalId) ? [] : [item.OriginalId], item.OriginalText, null, item.Evidence);
-            if (original.Text is null || inventory.KindOf(original.Id) is SourceRequirementInventory.Functional or SourceRequirementInventory.NonFunctional)
+            // Nor one whose ID the source says is not a criterion (a numbering note: SourceRequirementInventory.NotACriterion).
+            if (original.Text is null || inventory.KindOf(original.Id) is SourceRequirementInventory.Functional or SourceRequirementInventory.NonFunctional
+                || inventory.IsNotACriterion(original.Id))
             {
                 acNotSaved++;
                 continue;
@@ -1142,6 +1213,11 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
 
             acCandidates.Add(new AcceptanceCandidate(item.Title, original, item.Covers, item.CoversSourceIds, evidence.Assess(item.Evidence), item.PartSection));
         }
+
+        // A listed FR/NFR whose own ID the source says is not a criterion (a numbering note in a criteria table) is no
+        // requirement of any kind: never saved (counted with the criteria not saved).
+        acNotSaved += extractedFrs.RemoveAll(i => inventory.IsNotACriterion(frOriginal[i].Id));
+        acNotSaved += extractedNfrs.RemoveAll(i => inventory.IsNotACriterion(nfrOriginal[i].Id));
 
         var misfiled = 0;
         foreach (var item in extractedFrs.Where(i => inventory.KindOf(frOriginal[i].Id) == SourceRequirementInventory.AcceptanceCriterion).ToList())
@@ -1157,6 +1233,14 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
             acCandidates.Add(new AcceptanceCandidate(item.Title, nfrOriginal[item], null, [], nfrEvidence[item], item.PartSection));
             misfiled++;
         }
+
+        // Items the source proposes but has not built (no ID of their own, in a section the source marks "proposed and
+        // not built" - RequirementExtraction.IsProposed) are not requirements of the source: never saved as FR/NFR,
+        // kept apart as "Proposed in the SRS (not built)" (PersistAsync), left out of SRS version staging.
+        var proposedFrs = extractedFrs.Where(i => extraction.IsProposed(frOriginal[i])).ToList();
+        var proposedNfrs = extractedNfrs.Where(i => extraction.IsProposed(nfrOriginal[i])).ToList();
+        foreach (var item in proposedFrs) extractedFrs.Remove(item);
+        foreach (var item in proposedNfrs) extractedNfrs.Remove(item);
 
         var definedIds = inventory.Items.Select(i => i.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -1185,7 +1269,7 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
 
         return new PreparedExtraction(
             sectionsById, extractedFrs, extractedNfrs, frEvidence!, nfrEvidence!, frOriginal!, nfrOriginal!, acCandidates,
-            notStated, acNotSaved, misfiled, CoversOf, CoversTextOf);
+            notStated, acNotSaved, misfiled, CoversOf, CoversTextOf, proposedFrs, proposedNfrs);
     }
 
     // The FR/NFR saved for a source, as the extraction and suggestion checks need them.
@@ -1253,6 +1337,43 @@ public class RequirementGenerationService : IRequirementGenerationService, IAddi
     }
 
     // Every suggestion saved for the source, in any status (pending, already covered, accepted, rejected).
+    // The source words (AiResultMerge.Key) of the proposed items saved for a source, in any status.
+    private async Task<List<string>> SavedProposedTextsAsync(Guid sourceId, CancellationToken cancellationToken)
+    {
+        var rows = await _db.Artifacts.AsNoTracking()
+            .Where(a => a.RequirementSourceId == sourceId && a.ArtifactType == ArtifactType.SuggestedRequirement)
+            .Select(a => a.DataJson)
+            .ToListAsync(cancellationToken);
+        return rows.Select(SuggestedRequirementService.Read)
+            .Where(p => p.IsProposedInSource && !string.IsNullOrWhiteSpace(p.OriginalText))
+            .Select(p => AiResultMerge.Key(p.OriginalText!))
+            .Where(k => k.Length > 0)
+            .ToList();
+    }
+
+    // A proposed item's payload: the source's words, passage and checked evidence; never a source ID of its own.
+    private static SuggestedRequirementPayload ProposedPayload(
+        string requirementType, RequirementExtraction.Original original, (string Status, List<EvidenceQuotePayload> Quotes) evidence,
+        string? requirementOrigin, IEnumerable<string> objectiveCodes)
+    {
+        var section = original.Passage?.Heading;
+        return new SuggestedRequirementPayload
+        {
+            RequirementType = requirementType,
+            Reason = section is null ? "The SRS lists this as proposed and not built." : $"The SRS lists this as proposed and not built ({section}).",
+            GapType = SuggestedRequirementPayload.ProposedInSource,
+            Provenance = SuggestedRequirementPayload.SrsProposedProvenance,
+            BusinessObjectiveCodes = objectiveCodes.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            RequirementOrigin = Blank(requirementOrigin),
+            Evidence = evidence.Quotes,
+            EvidenceStatus = evidence.Status,
+            EvidenceCheck = RequirementEvidence.CheckVersion,
+            OriginalText = original.Text,
+            OriginalPassage = original.Passage,
+            SourceSection = section
+        };
+    }
+
     private async Task<List<(HashSet<string> Terms, string Text)>> SavedSuggestionsAsync(Guid sourceId, CancellationToken cancellationToken)
     {
         var rows = await _db.Artifacts.AsNoTracking()

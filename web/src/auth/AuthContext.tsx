@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { apiClient, setUnauthorizedHandler } from '../api/client';
 import type { AuthResponse, LoginRequest, RegisterRequest } from '../api/types';
 
@@ -57,6 +57,8 @@ function saveState(response: AuthResponse, remember: boolean): AuthState {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>(loadState);
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -65,6 +67,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setState(EMPTY_STATE);
     });
     return () => setUnauthorizedHandler(null);
+  }, []);
+
+  // Another tab of this browser signed in as someone else, or signed out. Without this, a tab opened
+  // earlier keeps sending the previous user's token while the person believes they switched accounts
+  // (e.g. a Reviewer's approval refused as "you are its author" because the tab is still the BA's).
+  // A tab with its own session (unchecked "remember me", sessionStorage) keeps it: loadState prefers it.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage || (event.key !== STORAGE_KEY && event.key !== null)) return;
+      const next = loadState();
+      const current = stateRef.current;
+      if (next.userId === current.userId && next.token === current.token) return;
+      // A different person: reload so no project data or open card from the previous user survives.
+      if (current.userId && next.userId && next.userId !== current.userId) {
+        window.location.reload();
+        return;
+      }
+      setState(next);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   const value = useMemo<AuthContextValue>(

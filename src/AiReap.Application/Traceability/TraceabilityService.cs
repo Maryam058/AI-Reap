@@ -279,9 +279,12 @@ public class TraceabilityService : ITraceabilityService
             .ToListAsync(cancellationToken);
         var ids = objectives.Select(o => o.Id).ToList();
 
+        // Only requirements serve an objective here: a link from anything else (an item the SRS proposes but has not
+        // built keeps the link it had when it was extracted as an FR) is kept in the database but not listed.
         var links = await _db.ArtifactRelationships
             .Where(r => r.RelationshipType == RelationshipType.DerivedFrom && ids.Contains(r.TargetArtifactId))
-            .Join(visible, r => r.SourceArtifactId, a => a.Id, (r, a) => new { r.TargetArtifactId, Requirement = a })
+            .Join(visible.Where(a => a.ArtifactType == ArtifactType.FunctionalRequirement || a.ArtifactType == ArtifactType.NonFunctionalRequirement),
+                r => r.SourceArtifactId, a => a.Id, (r, a) => new { r.TargetArtifactId, Requirement = a })
             .ToListAsync(cancellationToken);
 
         return objectives.Select(o => new BusinessObjectiveResponse(o.Id, o.Code, o.Title,

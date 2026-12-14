@@ -87,6 +87,26 @@ test('a complete extraction shows nothing missing', () => {
   assert.equal(rows.find((r) => r.key === 'clarify')!.value, 'Nothing open');
 });
 
+test('an ID the SRS says is not a criterion is shown as such, never as not extracted yet (Triage AC-TA-050)', () => {
+  const rows = extractionRows(
+    status({
+      state: 'completed',
+      autoExtract: false,
+      present: counts(104, 56, 133),
+      extracted: counts(99, 46, 133),
+      otherIds: 13,
+      otherIdList: ['GAP-TA-025', 'TO-BE-01'],
+      notCriterionIds: ['AC-TA-050'],
+      missingIds: ['FR-TA-057'],
+    }),
+  );
+  assert.equal(rows.find((r) => r.key === 'present')!.value, '104 FR · 56 NFR · 133 AC · 2 other IDs (GAP-TA-025, TO-BE-01) · Not a criterion: AC-TA-050');
+  assert.equal(rows.find((r) => r.key === 'missing')!.value, '1: FR-TA-057');
+  // An older API without the field: unchanged.
+  const older = extractionRows(status({ state: 'completed', autoExtract: false, extracted: counts(43, 14, 13) }));
+  assert.equal(older.find((r) => r.key === 'present')!.value, '43 FR · 14 NFR · 13 AC');
+});
+
 const suggestion = (requirementType: string): ArtifactSummary => ({
   id: requirementType,
   projectId: 'p',

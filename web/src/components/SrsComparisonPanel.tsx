@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import {
   REQUIREMENT_CHANGE_KIND,
   SRS_CHANGE_DECISION,
@@ -50,14 +50,16 @@ export interface SrsComparisonPanelProps {
 export function SrsComparisonPanel({ comparison, reviewer, names = new Map(), onDecide }: SrsComparisonPanelProps) {
   const waiting = filterCount(comparison, 'decide');
   const [filter, setFilter] = useState<ChangeFilter>(waiting > 0 ? 'decide' : 'changes');
-  // A change decided here stays in place (showing its outcome) until the filter is changed, so the decision is seen.
-  const [recent, setRecent] = useState<ReadonlySet<string>>(new Set());
-  const matching = new Set(filterChanges(comparison.changes, filter).map((c) => c.id));
-  const shown = comparison.changes.filter((c) => matching.has(c.id) || recent.has(c.id));
+  // A decided change closes and leaves the "waiting" filters; this line says what was recorded.
+  const [lastDecision, setLastDecision] = useState<string | null>(null);
+  const filtersRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const shown = filterChanges(comparison.changes, filter);
   const decide = onDecide
     ? async (change: SrsChange, request: SrsChangeDecisionRequest) => {
         await onDecide(change, request);
-        setRecent((r) => new Set(r).add(change.id));
+        const label = idLabel(change);
+        setLastDecision(`${decisionLabel(request.decision)}: ${label === 'No ID in the document' ? change.title ?? 'the change' : label}.`);
       }
     : undefined;
   const note = extractionNote(comparison.extraction);
@@ -87,7 +89,7 @@ export function SrsComparisonPanel({ comparison, reviewer, names = new Map(), on
         </div>
       )}
 
-      <div className="srs-comparison-filters" role="group" aria-label="Show">
+      <div ref={filtersRef} className="srs-comparison-filters" role="group" aria-label="Show">
         {CHANGE_FILTERS.map((f) => (
           <button
             key={f.key}
@@ -96,13 +98,22 @@ export function SrsComparisonPanel({ comparison, reviewer, names = new Map(), on
             aria-pressed={filter === f.key}
             onClick={() => {
               setFilter(f.key);
-              setRecent(new Set());
+              setLastDecision(null);
+              // Bring the chosen section into view, starting at its first change.
+              scrollRef.current?.scrollTo({ top: 0 });
+              filtersRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
             }}
           >
             {f.label} <span className="srs-filter-count">{filterCount(comparison, f.key)}</span>
           </button>
         ))}
       </div>
+
+      {lastDecision && (
+        <p className="srs-versions-intro srs-last-decision" role="status">
+          {lastDecision} It is listed under All changes.
+        </p>
+      )}
 
       {shown.length === 0 ? (
         <p className="srs-versions-intro" role="status">
@@ -113,11 +124,13 @@ export function SrsComparisonPanel({ comparison, reviewer, names = new Map(), on
               : 'Nothing in this group.'}
         </p>
       ) : (
-        <ul className="srs-change-list" aria-label="Changes">
-          {shown.map((change) => (
-            <ChangeRow key={change.id} change={change} reviewer={reviewer} names={names} onDecide={decide} />
-          ))}
-        </ul>
+        <div ref={scrollRef} className="srs-change-scroll">
+          <ul className="srs-change-list" aria-label="Changes">
+            {shown.map((change) => (
+              <ChangeRow key={change.id} change={change} reviewer={reviewer} names={names} onDecide={decide} />
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

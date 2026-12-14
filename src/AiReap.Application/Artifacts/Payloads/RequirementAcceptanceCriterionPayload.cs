@@ -7,6 +7,9 @@ namespace AiReap.Application.Artifacts.Payloads;
 //                                     (RequirementGeneration-v6): OriginalId ("AC-04"), OriginalText (verbatim),
 //                                     Covers (the Covers cell as written, "GUI-VS-01–03, 14") and
 //                                     CoversSourceIds (those IDs expanded, only IDs the source defines);
+//                                     A Given / When / Then table row imported without AI (StatedCriteriaTableImport)
+//                                     also carries Given, When and Then, each cell word for word (content, like
+//                                     Description: editable, every edit versioned);
 //   Provenance "accepted_suggestion"  an AI-suggested criterion a person accepted (SuggestedFromId/Code).
 // Never a user-story criterion (ArtifactType.AcceptanceCriterion, Given/When/Then), and never an FR/NFR.
 // Provenance, the Original* fields, Covers and CoversSourceIds are server-owned (RequirementProvenanceFields).
@@ -48,4 +51,15 @@ public class RequirementAcceptanceCriterionPayload
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SuggestedFromCode { get; set; }
+
+    // A criterion the source writes as a Given / When / Then table row (StatedCriteriaTableImport): each cell word
+    // for word as the source writes it. Absent for a criterion stated in one sentence.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Given { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? When { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Then { get; set; }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArtifactDetails } from './ArtifactDetails';
 import { ArtifactEditDialog } from './ArtifactEditDialog';
 import { WorkRecordPanel } from './WorkRecordPanel';
@@ -62,6 +62,8 @@ interface Props {
   focused?: boolean;
   /** Filtered out of its list (e.g. by the draft filter): hidden but kept mounted, so typed input survives. */
   hidden?: boolean;
+  /** Extra actions under the card's own (Analysis: a requirement's "Generate User Story / Acceptance Criteria"). */
+  extraActions?: ReactNode;
 }
 
 // Artifact status (0 AI Generated … 6 Verified) → status-pill tone.
@@ -108,6 +110,7 @@ export function ArtifactCard({
   reveal = null,
   focused = false,
   hidden = false,
+  extraActions,
 }: Props) {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -117,7 +120,7 @@ export function ArtifactCard({
   const [reviewNotice, setReviewNotice] = useState<string | null>(null);
   const [reviewsRecorded, setReviewsRecorded] = useState(0);
   const [confirmError, setConfirmError] = useState<string | null>(null);
-  const { userId, hasRole } = useAuth();
+  const { userId, email, hasRole } = useAuth();
 
   // Mirrors the backend state machine (ArtifactStatusTransitions): a reviewer decides on AI-generated
   // or under-review content; a draft must be submitted first; approved-or-later work can be reopened.
@@ -205,8 +208,16 @@ export function ArtifactCard({
         setReviewComment('');
         setReviewsRecorded((n) => n + 1);
         setReviewNotice(outcome.message);
+        // The decision is made: close the card. Its outcome stays visible under the collapsed header.
+        if (collapsible) disclosure.close();
       } else {
-        setReviewError(outcome.message);
+        // Separation of duties: name the signed-in account, so a refusal seen by someone who believes they
+        // are a different user (e.g. a browser still signed in as the author) shows the real cause.
+        setReviewError(
+          email && /you are its author|you accepted the SRS change/i.test(outcome.message)
+            ? `${outcome.message} You are signed in as ${email}.`
+            : outcome.message,
+        );
       }
     } catch {
       setReviewError(`The ${approve ? 'approval' : 'rejection'} was not recorded. Try again.`);
@@ -285,6 +296,12 @@ export function ArtifactCard({
       </div>
 
       {preview && <p className="artifact-preview">{preview}</p>}
+      {!expanded && reviewNotice && (
+        <p className="review-feedback review-feedback-success artifact-collapsed-feedback" role="status">
+          <IconCheck width={14} height={14} aria-hidden="true" />
+          {reviewNotice}
+        </p>
+      )}
 
       <div className="artifact-content" hidden={!expanded}>
         {editedAfterApproval && (
@@ -370,6 +387,7 @@ export function ArtifactCard({
             </button>
           )}
         </div>
+        {extraActions}
         {confirmError && <p className="field-error-text">{confirmError}</p>}
         {reviewNote && <p className="hint">{reviewNote}</p>}
 
@@ -537,12 +555,16 @@ function FunctionalRequirementDetails({ data, title }: { data: FunctionalRequire
 }
 
 // v6 — an acceptance criterion at the requirement level: as the SRS states it (or as accepted from a
-// suggestion), with the requirement IDs it verifies. Not a Given/When/Then user-story criterion.
+// suggestion), with the requirement IDs it verifies. Not a user-story criterion; when the SRS writes it as a
+// Given / When / Then table row, the three cells are shown as written.
 function RequirementAcceptanceCriterionDetails({ data, title }: { data: RequirementAcceptanceCriterionData; title: string }) {
   return (
     <>
       <RequirementOriginDetails data={data} title={title} />
       <Detail label="Criterion" value={data.description?.trim() === data.originalText?.trim() ? null : data.description} />
+      <Detail label="Given" value={data.given} />
+      <Detail label="When" value={data.when} />
+      <Detail label="Then" value={data.then} />
       <Detail label="Covers as written" value={data.covers} />
       {(data.coversSourceIds?.length ?? 0) > 0 && <Detail label="Verifies" value={data.coversSourceIds!.join(', ')} />}
     </>

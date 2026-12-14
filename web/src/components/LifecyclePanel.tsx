@@ -7,6 +7,7 @@ import { REVIEW_DECISION, TRANSITION_KIND, TRANSITION_STATE, type LifecycleCheck
 import { useLifecyclePolicy } from '../hooks/useLifecycle';
 import { useProjectContext } from '../context/ProjectContext';
 import { CheckList } from './CheckList';
+import { GenerateMissingArtifacts } from './GenerateMissingArtifacts';
 import { personLabel, useMemberNames } from '../hooks/useMemberNames';
 import { LAST_STAGE, latestRejection, lifecycleProgress, LIFECYCLE_STAGES, roleLabel, stageLabel, submissionEvidenceNote } from '../lib/lifecycle';
 import { apiErrorText, failingChecksOf } from '../lib/errors';
@@ -228,6 +229,7 @@ export function LifecyclePanel({ project, onProjectChanged }: { project: Project
                 {passed}/{state.exitChecks.length} met
               </span>
             </div>
+            <GenerateMissingArtifacts projectId={project.id} checks={[...state.exitChecks, ...state.evidenceGaps.flatMap((g) => g.checks)]} />
             <CheckList checks={state.exitChecks} projectId={project.id} canOverride={actions.canOverride} />
 
             {rejection && <RejectionNote transition={rejection} mine={rejection.requestedByUserId === userId} by={personLabel(rejection.decidedByUserId, rejection.decidedByRole, names, userId)} />}
@@ -665,7 +667,7 @@ function TransitionDialog({
       )}
 
       {error && <p className="field-error-text">{error}</p>}
-      {failing.length > 0 && <CheckList checks={failing} projectId={projectId} canOverride={state.actions.canOverride} />}
+      {failing.length > 0 && <CheckList checks={failing} projectId={projectId} canOverride={state.actions.canOverride} allowGenerate={false} />}
     </Dialog>
   );
 }

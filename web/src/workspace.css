@@ -4519,6 +4519,63 @@ a.btn-ghost {
   background: var(--danger-soft);
   color: var(--danger-strong);
 }
+/* Analysis: a functional requirement card's "Generate User Story / Acceptance Criteria" for what it is missing. */
+.req-gen {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px dashed var(--table-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+.req-gen-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  min-width: 0;
+}
+.req-gen-hint {
+  font-size: 0.78rem;
+}
+.req-gen-error,
+.req-gen-done {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.req-gen-error {
+  color: var(--danger-strong);
+}
+/* A long message (a partial failure; a success on a narrow screen) wraps beside its icon instead of dropping below it. */
+.req-gen-error,
+.req-gen-done {
+  align-items: baseline;
+}
+.req-gen-error > svg,
+.req-gen-done > svg {
+  flex: none;
+  position: relative;
+  top: 0.15em;
+}
+.req-gen-error > span,
+.req-gen-done > span {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.req-gen-done {
+  color: var(--success-strong);
+}
+.req-gen-done .btn {
+  padding-block: 0.1rem;
+}
 .bulk-tc-status {
   margin-top: 0.75rem;
 }
@@ -6327,6 +6384,19 @@ a.btn-ghost {
   gap: 0.6rem;
 }
 
+/* The changes scroll inside their own box, so a long list never makes the page long; the filters stay above it. */
+.srs-change-scroll {
+  max-height: min(70vh, 720px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 0.25rem;
+  scroll-margin-top: 5rem;
+}
+
+.srs-comparison-filters {
+  scroll-margin-top: 5rem;
+}
+
 .srs-change {
   padding: 0.75rem 0.9rem;
   border: 1px solid var(--border);
@@ -6806,4 +6876,204 @@ a.btn-ghost {
   gap: 0.25rem;
   font-size: 0.85rem;
   overflow-wrap: anywhere;
+}
+
+/* "Generate Missing Artifacts" (GenerateMissingArtifacts.tsx): one action over the missing artifacts the checks report. */
+.gma {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0 0 0.85rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--primary-soft-border);
+  border-left: 3px solid var(--primary);
+  border-radius: var(--radius-sm);
+  background: var(--primary-soft);
+  min-width: 0;
+}
+.gma.gma-compact {
+  margin: 0;
+  padding: 0.55rem 0.65rem;
+  background: var(--surface);
+  border-color: var(--border);
+  border-left-color: var(--primary);
+}
+.gma-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.gma-intro {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+.gma-intro strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--text);
+}
+.gma-intro p {
+  margin: 0.15rem 0 0;
+  font-size: 0.8rem;
+}
+.gma-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.gma-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  /* Labels name what is generated ("… User Stories and Acceptance Criteria (128)"): wrap rather than clip. */
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.3;
+}
+.gma-actions .btn svg,
+.gma-actions .btn .btn-spinner {
+  flex: none;
+}
+.gma-kinds,
+.gma-steps,
+.gma-failures,
+.gma-blocked ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.8rem;
+}
+.gma-kinds {
+  color: var(--text-secondary);
+}
+.gma-kinds li + li,
+.gma-steps li + li,
+.gma-blocked li + li {
+  margin-top: 0.15rem;
+}
+.gma-line {
+  margin: 0;
+  font-size: 0.8rem;
+}
+.gma-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--danger-strong);
+}
+.gma-blocked {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+.gma-blocked-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0 0 0.15rem;
+  font-weight: 600;
+}
+.gma-status {
+  margin: 0.1rem 0 0;
+  align-items: flex-start;
+}
+.gma-status-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.gma-step.is-failed-to-plan,
+.gma-failures {
+  color: var(--danger-strong);
+}
+.gma-step.is-pending {
+  color: var(--muted);
+}
+.gma-dismiss {
+  flex: none;
+  padding: 0.15rem 0.3rem;
+}
+/* Beside a failing checklist item (CheckList): its own "Generate Missing …" with the count. */
+.lc-generate {
+  margin: 0.35rem 0 0.1rem;
+  min-width: 0;
+}
+/* The IDs a run processes, each coloured by its outcome. */
+.gma-ids {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.gma-id {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+.gma-id .code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 600;
+}
+.gma-id .btn-spinner {
+  width: 10px;
+  height: 10px;
+}
+.gma-id.is-pending {
+  color: var(--muted);
+  border-style: dashed;
+}
+.gma-id.is-running {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.gma-id.is-succeeded {
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success-strong);
+}
+.gma-id.is-skipped {
+  background: var(--surface-sunken);
+  text-decoration: line-through;
+}
+.gma-id.is-failed {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger-strong);
+}
+.gma-step .gma-ids {
+  color: var(--text-secondary);
+}
+.gma-retry {
+  display: flex;
+}
+@media (max-width: 640px) {
+  .gma-actions,
+  .gma-actions .btn {
+    width: 100%;
+  }
+  .gma-actions .btn {
+    justify-content: center;
+  }
 }

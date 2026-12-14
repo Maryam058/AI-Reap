@@ -26,6 +26,10 @@ public record GenerateRequirementsResult(
     public int UnsavedAcceptanceCriteria { get; init; }
     public int AcceptanceCriteriaListedAsRequirements { get; init; }
 
+    // Items the source lists as proposed and not built, saved by this run as "Proposed in the SRS (not built)"
+    // (SuggestedRequirement, gap type proposed_in_source) - never as FR/NFR, never counted as AI suggestions.
+    public IReadOnlyList<ArtifactResponse> ProposedInSource { get; init; } = [];
+
     // v5 — AI-suggested requirements this run saved, apart from the requirements above
     // (ArtifactType.SuggestedRequirement): none of them is a requirement until a person accepts it.
     public IReadOnlyList<ArtifactResponse> SuggestedRequirements { get; init; } = [];

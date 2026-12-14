@@ -103,6 +103,7 @@ public static partial class StagedPartCoverage
     [GeneratedRegex(@"[\p{L}\p{N}]+")]
     private static partial Regex Words();
 
-    [GeneratedRegex(@"-\d{1,5}(?:\.\d{1,4})*$")]
+    // "AC-TA-050a" -> "AC-TA", as SrsIdExtractor.Family.
+    [GeneratedRegex(@"-\d{1,5}(?:\.\d{1,4})*[a-z]?$")]
     private static partial Regex TrailingNumber();
 }

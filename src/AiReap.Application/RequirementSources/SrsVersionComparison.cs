@@ -21,7 +21,11 @@ public sealed record StagedExtractionItem(
 // What one extraction of a version produced, and what it left out on purpose (counts, for the comparison summary).
 public sealed record StagedExtraction(
     IReadOnlyList<StagedExtractionItem> Items, string RawResponse, string Model, string PromptTemplateVersion,
-    int NotStated, int IgnoredSuggestions, int RepeatedInDocument, int AcceptanceNotSaved, int ListedAsRequirementsMovedToCriteria);
+    int NotStated, int IgnoredSuggestions, int RepeatedInDocument, int AcceptanceNotSaved, int ListedAsRequirementsMovedToCriteria)
+{
+    // Items the version lists as proposed and not built: never staged (so never a "New" change).
+    public int ProposedInSource { get; init; }
+}
 
 public static class SrsStaging
 {

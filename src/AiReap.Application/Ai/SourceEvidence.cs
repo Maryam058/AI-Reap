@@ -690,8 +690,8 @@ public sealed partial class SourceEvidenceIndex
     }
 
     // A requirement ID's passage: from a line that defines it (the ID first on the line, after an
-    // optional bullet, list number or table separator) to the next line that is a section heading or
-    // defines another ID. An ID that is only ever mentioned ("see FR-003") gets a passage from each
+    // optional bullet, list number or table separator) to the next line that is a section heading,
+    // a table header row, or defines another ID. An ID that is only ever mentioned ("see FR-003") gets a passage from each
     // line mentioning it instead; mentions are ignored for an ID that is defined somewhere.
     private void IndexPassages(string text)
     {
@@ -716,7 +716,7 @@ public sealed partial class SourceEvidenceIndex
             var inLine = SrsIdExtractor.Extract(line);
             mentions.Add(inLine);
             var rest = line[LinePrefix().Match(line).Length..];
-            defines.Add(inLine.FirstOrDefault(id => rest.StartsWith(id, StringComparison.OrdinalIgnoreCase)));
+            defines.Add(inLine.FirstOrDefault(id => rest.StartsWith(id, StringComparison.OrdinalIgnoreCase) && !Possessive(rest, id.Length)));
         }
 
         // A line of nothing but IDs (an acceptance criterion's Covers cell "GUI-SH-01–03") does not define
@@ -738,7 +738,9 @@ public sealed partial class SourceEvidenceIndex
         {
             for (var k = lineIndex + 1; k < lines.Count; k++)
             {
-                if (defines[k] is not null || SourceChunker.IsSectionHeading(lines[k].Text))
+                // A table header row ("ID The system shall") opens the next table: it never belongs to the
+                // requirement above. (A page counter does not end a passage - a row can continue on the next page.)
+                if (defines[k] is not null || SourceChunker.IsSectionHeading(lines[k].Text) || SourceChunker.IsColumnHeaderRow(lines[k].Text))
                 {
                     return lines[k].Start;
                 }
@@ -761,6 +763,12 @@ public sealed partial class SourceEvidenceIndex
             }
         }
     }
+
+    // "AC-TA-020's success condition" (a criteria-table cell that refers back to another row) mentions AC-TA-020;
+    // it does not define it - otherwise the real row ("AC-TA-020" on its own line) would lose its passage to it.
+    private static bool Possessive(string rest, int idLength) =>
+        rest.Length >= idLength + 2 && rest[idLength] is '\'' or '’' && rest[idLength + 1] is 's' or 'S'
+        && (rest.Length == idLength + 2 || !char.IsLetterOrDigit(rest[idLength + 2]));
 
     [GeneratedRegex(@"^[\s\-*•·▪◦|\[(]*(?:\d+(?:\.\d+)*[.)]?\s+)?")]
     private static partial Regex LinePrefix();

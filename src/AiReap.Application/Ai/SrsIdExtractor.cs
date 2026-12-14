@@ -156,6 +156,69 @@ public static partial class SrsIdExtractor
         return IdsOnlyRest().IsMatch(RequirementId().Replace(trimmed, " "));
     }
 
+    // As IsIdOnlyLine, also when the line ends with the first half of an ID a line wrap split at a hyphen
+    // ("GUI-VS-01–03, 14, GUI-" before "MP-10"): still a wrapped Covers cell, never the start of a row.
+    public static bool IsIdOnlyLineAllowingWrap(string? line)
+    {
+        var trimmed = (line ?? string.Empty).TrimEnd();
+        var fragment = WrappedIdStart().Match(trimmed);
+        return IsIdOnlyLine(fragment.Success ? trimmed[..fragment.Index] : trimmed);
+    }
+
+    // A requirement ID a PDF line wrap split at a hyphen: a line of IDs ending with "GUI-" and the next non-empty line
+    // starting with "MP-10". The halves are joined on the first line ("..., GUI-MP-10"; the second line keeps the rest of
+    // its text, so line numbers stay) when the joined ID starts a line elsewhere in the text - the document defines it.
+    // Otherwise the cell would not read as IDs only (its line could pass for a new row of the ID it starts with) and
+    // "MP-10" would pass for an ID the document defines. Returns the text with "\n" line ends.
+    public static string JoinWrappedIds(string? text)
+    {
+        var normalized = (text ?? string.Empty).Replace("\r\n", "\n");
+        if (!WrappedIdStartAnyLine().IsMatch(normalized))
+        {
+            return normalized;
+        }
+
+        var lines = normalized.Split('\n');
+        var lineStartIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in lines)
+        {
+            var rest = line[LineStartPrefix().Match(line).Length..];
+            var match = RequirementId().Match(rest);
+            if (match.Success && match.Index == 0) lineStartIds.Add(match.Value);
+        }
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var trimmed = lines[i].TrimEnd();
+            var fragment = WrappedIdStart().Match(trimmed);
+            if (!fragment.Success || !IsIdOnlyLine(trimmed[..fragment.Index]))
+            {
+                continue;
+            }
+
+            var j = i + 1;
+            while (j < lines.Length && j <= i + 2 && lines[j].Trim().Length == 0) j++;
+            if (j >= lines.Length || lines[j].Trim().Length == 0)
+            {
+                continue;
+            }
+
+            var next = lines[j];
+            var indent = next.Length - next.TrimStart().Length;
+            var tail = WrappedIdEnd().Match(next[indent..]);
+            var joined = fragment.Value + (tail.Success ? tail.Value : string.Empty);
+            if (!tail.Success || !lineStartIds.Contains(joined) || RequirementId().Match(joined) is not { Success: true } whole || whole.Value != joined)
+            {
+                continue;
+            }
+
+            lines[i] = trimmed + tail.Value;
+            lines[j] = next[..indent] + next[(indent + tail.Length)..].TrimStart();
+        }
+
+        return string.Join('\n', lines);
+    }
+
     // Whether the line (trimmed) starts with a requirement ID that is a whole token ("GUI-SH-04 Each ...").
     public static bool StartsWithId(string? line)
     {
@@ -167,19 +230,41 @@ public static partial class SrsIdExtractor
     [GeneratedRegex(@"^(?:[\s,;/|–—\-]|\b\d{1,4}\b)*$")]
     private static partial Regex IdsOnlyRest();
 
-    // An ID's family: the ID without its trailing number ("TA-FR-07" -> "TA-FR", "REQ-3.2.1" -> "REQ").
+    // The first half of an ID split by a line wrap, ending the line: "GUI-", "TA-FR-" (a whole token, after a space or
+    // separator, so a hyphenated word inside prose is never one - the rest of the line must be IDs only as well).
+    [GeneratedRegex(@"(?<![A-Za-z0-9\-])[A-Z][A-Z0-9]{1,9}(?:-[A-Z0-9]{1,10})*-$")]
+    private static partial Regex WrappedIdStart();
+
+    [GeneratedRegex(@"(?<![A-Za-z0-9\-])[A-Z][A-Z0-9]{1,9}(?:-[A-Z0-9]{1,10})*-[ \t]*$", RegexOptions.Multiline)]
+    private static partial Regex WrappedIdStartAnyLine();
+
+    // The second half: "MP-10", "SEC-02", a whole token at the start of the next line.
+    [GeneratedRegex(@"^[A-Z0-9]{1,10}(?:-[A-Z0-9]{1,10})*-\d{1,5}(?:\.\d{1,4})*(?![A-Za-z0-9\-])")]
+    private static partial Regex WrappedIdEnd();
+
+    // Bullets, "|" table separators, an opening bracket and an optional list number before a line's first ID - the prefix
+    // SourceIdCoverage.Classify allows before a defined ID.
+    [GeneratedRegex(@"^[\s\-*•·▪◦|\[(]*(?:\d+(?:\.\d+)*[.)]?\s+)?")]
+    private static partial Regex LineStartPrefix();
+
+    // An ID's family: the ID without its trailing number ("TA-FR-07" -> "TA-FR", "REQ-3.2.1" -> "REQ", "AC-TA-050a" -> "AC-TA").
     public static string Family(string id) => TrailingNumber().Replace(id, string.Empty);
 
     // Letters/digits prefix (starting with a capital), optional further "-PART" segments, then a
     // number with optional ".n" levels: FR-012, REQ-3.2.1, TA-FR-01, NFR-7.
-    [GeneratedRegex(@"\b[A-Z][A-Z0-9]{1,9}(?:-[A-Z0-9]{1,10})*-\d{1,5}(?:\.\d{1,4})*\b")]
+    // Acceptance criteria only: one lower-case letter may follow the number ("AC-TA-050a", the lettered rows a
+    // criteria table adds between two numbered ones) when the family has a whole "AC" part and no FR/NFR part
+    // before it (SourceRequirementInventory.ExplicitKindOfFamily: the kind is AC). "FR-01a", "REQ-3a" or
+    // "NFR-AC-2b" are still not IDs, and an upper-case letter never is ("AC-01A").
+    [GeneratedRegex(@"\b(?:[A-Z][A-Z0-9]{1,9}(?:-[A-Z0-9]{1,10})*-\d{1,5}(?:\.\d{1,4})*\b|(?<![A-Za-z0-9]-)(?:(?!(?:FR|NFR)-)[A-Z][A-Z0-9]{1,9}-(?:(?!(?:FR|NFR)-)[A-Z0-9]{1,10}-)*)?AC(?:-[A-Z0-9]{1,10})*-\d{1,5}[a-z]\b)")]
     private static partial Regex RequirementId();
 
     // Only a dash between two IDs: "VS-10–VS-13", "VS-10 — VS-13", "VS-10 - VS-13".
     [GeneratedRegex(@"^\s*(?:[–—]|\s-\s)\s*$")]
     private static partial Regex RangeSeparator();
 
-    [GeneratedRegex(@"-\d{1,5}(?:\.\d{1,4})*$")]
+    // The trailing number, with the letter of a lettered acceptance criterion ("AC-TA-050a" -> family "AC-TA").
+    [GeneratedRegex(@"-\d{1,5}(?:\.\d{1,4})*[a-z]?$")]
     private static partial Regex TrailingNumber();
 }
 

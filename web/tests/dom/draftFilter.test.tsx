@@ -1,5 +1,5 @@
-// Clicking a section's "N draft" count shows only its draft items (AI Generated or Draft, the same rule the
-// count uses), opened in full; clicking it again restores the normal list. Statuses and actions are
+// Clicking a section's status count ("N draft", "N in review", "N approved"…) shows only those items (the same
+// rule the count uses), opened in full; clicking it again restores the normal list. Statuses and actions are
 // untouched. APIs are mocked; nothing reaches a server.
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -131,6 +131,53 @@ describe('Draft count filter', () => {
     const sec = section('sec-architecture');
     expect(sec.querySelector('.gen-section-head .gen-summary')?.textContent).toBe('2 approved');
     expect(within(sec).queryByRole('button', { name: /draft/ })).toBeNull();
+  });
+
+  test('every status count filters: approved and rejected show only their items', async () => {
+    show();
+    await waitFor(() => expect(section('sec-data')).toBeTruthy());
+    const sec = section('sec-data');
+    const approved = within(sec).getByRole('button', { name: '2 approved' });
+    fireEvent.click(approved);
+    expect(approved.getAttribute('aria-pressed')).toBe('true');
+    expect(shownCards(sec)).toEqual(['DE-3', 'DE-4']);
+    expect(isExpanded(card('DE-3'))).toBe(true);
+
+    // Switching to another count replaces the filter.
+    fireEvent.click(within(sec).getByRole('button', { name: '1 rejected' }));
+    expect(shownCards(sec)).toEqual(['DE-5']);
+    expect(approved.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(within(sec).getByRole('button', { name: '1 rejected' }));
+    expect(shownCards(sec)).toEqual(['DE-1', 'DE-2', 'DE-3', 'DE-4', 'DE-5']);
+  });
+
+  test('approving from the "in review" filter closes the card and keeps it in place with its outcome', async () => {
+    const pending = entity('DE-6', 2);
+    artifacts.listForProject.mockResolvedValue([...ITEMS, pending]);
+    artifacts.updateStatus.mockImplementation(() => {
+      // Like the server: the next list load returns the recorded decision.
+      const approved = { ...pending, status: 3, approvedVersion: 1 };
+      artifacts.listForProject.mockResolvedValue([...ITEMS, approved]);
+      return Promise.resolve(approved);
+    });
+    show();
+    await waitFor(() => expect(section('sec-data')).toBeTruthy());
+    const sec = section('sec-data');
+    fireEvent.click(within(sec).getByRole('button', { name: '1 in review' }));
+    expect(shownCards(sec)).toEqual(['DE-6']);
+    expect(isExpanded(card('DE-6'))).toBe(true);
+
+    fireEvent.click(within(card('DE-6')).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(within(card('DE-6')).getByRole('status').textContent).toBe('Approved v1.'));
+    expect(isExpanded(card('DE-6'))).toBe(false);
+    expect(shownCards(sec)).toEqual(['DE-6']);
+    // The active count stays clickable (now 0) so the filter can be switched off.
+    const active = within(sec).getByRole('button', { name: '0 in review' });
+    expect(active.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(active);
+    expect(shownCards(sec)).toHaveLength(6);
+    expect(within(sec).queryByRole('button', { name: /in review/ })).toBeNull();
   });
 
   test('each section filters on its own, and card actions still work while filtered', async () => {

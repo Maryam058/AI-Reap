@@ -1,7 +1,7 @@
 import { Fragment, useId, useState, type ReactNode } from 'react';
 import type { ArtifactSummary } from '../api/types';
 import { BulkDisclosureContext, nextStamp, useDisclosure, type DisclosureRequest } from '../lib/disclosure';
-import { BUCKET_LABEL, BUCKET_ORDER, countBuckets } from '../lib/requirements';
+import { BUCKET_LABEL, BUCKET_ORDER, countBuckets, type RequirementBucket } from '../lib/requirements';
 import { IconChevronDown } from './icons';
 
 /**
@@ -148,48 +148,55 @@ export function CollectionGroup({
   );
 }
 
+const BUCKET_HINT: Record<RequirementBucket, string> = {
+  draft: 'AI generated or draft, not yet reviewed',
+  review: 'submitted and waiting for a decision',
+  approved: 'approved',
+  completed: 'implemented or verified',
+  rejected: 'rejected',
+  retired: 'retired, kept as history',
+};
+
 /**
- * A section's review-status counts, e.g. "2 draft · 27 approved", after an optional lead-in. The draft count
- * is a toggle: it filters the section to its draft items (and opens them). Empty buckets are omitted, so
- * with no draft items there is nothing to click. Counts always cover every item, filtered or not.
+ * A section's review-status counts, e.g. "2 draft · 27 approved", after an optional lead-in. Each count is a
+ * toggle: it filters the section to that status's items (and opens them). Empty buckets are omitted, except
+ * the active one, so the filter can always be switched off. Counts always cover every item, filtered or not.
  */
 export function StatusCounts({
   items,
   lead,
-  draftOnly,
-  onToggleDraft,
+  active,
+  onToggle,
 }: {
   items: ArtifactSummary[];
   /** Text shown before the counts, e.g. "17 of 107 requirements covered". */
   lead?: string;
-  draftOnly: boolean;
-  onToggleDraft: () => void;
+  /** The status the section is filtered to, or null. */
+  active: RequirementBucket | null;
+  onToggle: (bucket: RequirementBucket) => void;
 }) {
   const counts = countBuckets(items);
   const parts: ReactNode[] = lead ? [lead] : [];
   for (const b of BUCKET_ORDER) {
     const n = counts[b];
-    if (n === 0) continue;
-    const text = `${n} ${BUCKET_LABEL[b].toLowerCase()}`;
+    const on = active === b;
+    if (n === 0 && !on) continue;
+    const label = BUCKET_LABEL[b].toLowerCase();
     parts.push(
-      b === 'draft' ? (
-        <button
-          key={b}
-          type="button"
-          className={`status-filter${draftOnly ? ' is-active' : ''}`}
-          aria-pressed={draftOnly}
-          title={
-            draftOnly
-              ? 'Showing draft items only. Click to show all items again.'
-              : `Show only the ${n} draft ${n === 1 ? 'item' : 'items'} (AI generated or draft, not yet reviewed), opened in full.`
-          }
-          onClick={onToggleDraft}
-        >
-          {text}
-        </button>
-      ) : (
-        text
-      ),
+      <button
+        key={b}
+        type="button"
+        className={`status-filter${on ? ' is-active' : ''}`}
+        aria-pressed={on}
+        title={
+          on
+            ? `Showing ${label} items only. Click to show all items again.`
+            : `Show only the ${n} ${label} ${n === 1 ? 'item' : 'items'} (${BUCKET_HINT[b]}), opened in full.`
+        }
+        onClick={() => onToggle(b)}
+      >
+        {`${n} ${label}`}
+      </button>,
     );
   }
   return (

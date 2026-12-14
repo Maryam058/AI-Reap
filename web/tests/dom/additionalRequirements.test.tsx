@@ -228,4 +228,44 @@ describe('Additional requirements after extraction', () => {
     expect(within(await section('sec-accepted-generated')).getByText('Accepted filter by clinic')).toBeTruthy();
     expect(within(await section('sec-generated-fr')).getAllByText('AI-generated – Not explicitly stated in SRS').length).toBeGreaterThan(0);
   });
+
+  // Count investigation 2026-12: items the SRS lists as proposed and not built are neither extracted requirements nor
+  // AI suggestions - they get their own section, and the AI sections never list them.
+  test('items the SRS proposes but has not built are listed in their own section, apart from AI suggestions', async () => {
+    api.extractionStatus.mockResolvedValue({
+      ...status('none_needed'),
+      proposed: { functional: 1, nonFunctional: 1, pending: 2, total: 2 },
+    });
+    artifacts.listForProject.mockResolvedValue([
+      artifact(0, 'Show the schedule', { provenance: 'srs', originalId: 'FR-DASH-1', actor: 'Office user' }),
+      artifact(12, 'Office screen to report unavailability', {
+        requirementType: 'Functional', gapType: 'proposed_in_source', provenance: 'srs_proposed', reason: 'The SRS lists this as proposed and not built.',
+        originalText: 'Office screen that reports it and lists the affected visits', sourceSection: '10. Limitations and production requirements',
+      }),
+      artifact(12, 'Real accounts and session expiry', {
+        requirementType: 'NonFunctional', gapType: 'proposed_in_source', provenance: 'srs_proposed', category: 'Security', reason: 'Proposed.',
+        originalText: 'Real accounts, secret credentials, reset and session expiry', sourceSection: '10. Limitations and production requirements',
+      }),
+      artifact(12, 'Notify the nurse', { requirementType: 'Functional', gapType: 'missing_capability', reason: 'Not stated.' }),
+    ]);
+    show();
+
+    const section = (id: string) =>
+      waitFor(() => {
+        const el = document.getElementById(id);
+        expect(el).toBeTruthy();
+        return el!;
+      });
+    const proposed = await section('sec-proposed');
+    expect(proposed.querySelector('.gen-title, h3')!.textContent!.replace(/\d+$/, '')).toBe('Proposed in the SRS (Not Built)');
+    expect(within(proposed).getByText('Office screen to report unavailability')).toBeTruthy();
+    expect(within(proposed).getByText('Real accounts and session expiry')).toBeTruthy();
+    expect(within(proposed).queryByText('Notify the nurse')).toBeNull();
+    expect(within(proposed).queryByText('AI-generated – Not explicitly stated in SRS', { exact: false })).toBeNull();
+
+    const ai = await section('sec-generated-fr');
+    expect(within(ai).getByText('Notify the nurse')).toBeTruthy();
+    expect(within(ai).queryByText('Office screen to report unavailability')).toBeNull();
+    expect(document.getElementById('sec-generated-nfr')).toBeNull(); // the proposed NFR is not an AI suggestion
+  });
 });

@@ -220,6 +220,14 @@ public static partial class SourceChunker
     // Whether a line reads as a section heading (the boundaries Split prefers).
     public static bool IsSectionHeading(string line) => IsHeading(line);
 
+    // A page counter a PDF leaves between pages: "14 / 15", "Page 3 of 15".
+    public static bool IsPageCounter(string line) => PageCounter().IsMatch(line.Trim());
+
+    // A table's header row read as one line: an ID column name, then up to six column names and no
+    // punctuation - "ID The system shall", "ID Area Requirement", "# Check Covers", "Req ID Priority Text".
+    // It opens the next table, so it is never part of the requirement row above it.
+    public static bool IsColumnHeaderRow(string line) => ColumnHeaderRow().IsMatch(line.Trim());
+
     private static bool IsHeading(string line)
     {
         var trimmed = line.Trim();
@@ -235,9 +243,22 @@ public static partial class SourceChunker
             return false;
         }
 
-        if (MarkdownHeading().IsMatch(trimmed) || NamedSection().IsMatch(trimmed))
+        // A page footer a PDF leaves between pages ("14 / 15", "Page 3 of 15") is not a heading.
+        if (PageCounter().IsMatch(trimmed))
+        {
+            return false;
+        }
+
+        if (MarkdownHeading().IsMatch(trimmed))
         {
             return true;
+        }
+
+        // "Section 7 Reports", "Appendix A", "PART II": a capitalised keyword and a numeral. Not a sentence's
+        // wrapped tail ("...each rule in" / "section 7.") nor ordinary words ("part or all of a day").
+        if (NamedSection().IsMatch(trimmed))
+        {
+            return !trimmed.EndsWith('.');
         }
 
         // A table cell of nothing but requirement IDs ("FR-PDE-01", a Covers cell "GUI-SH-01–03",
@@ -250,13 +271,15 @@ public static partial class SourceChunker
 
         // "3.2 Leave approval" - but not a numbered requirement sentence "3. Users must log in.", nor a
         // wrapped line that starts with a measurement ("760 px high, with the map on the right", "15 rows a
-        // page"): a heading's title does not start lower-case, and section numbers do not reach 100.
+        // page"), nor a page counter ("14 / 15"): a heading's title starts with a letter that is not lower-case
+        // (a quote or bracket may come first), and section numbers do not reach 100.
         var numbered = NumberedHeading().Match(trimmed);
         if (numbered.Success && !trimmed.EndsWith('.'))
         {
-            var title = trimmed[numbered.Groups["title"].Index..];
+            var title = trimmed[numbered.Groups["title"].Index..].TrimStart('"', '\'', '“', '‘', '(', '[');
             var topLevel = numbered.Groups["num"].Value.Split('.')[0];
-            return !char.IsLower(title[0]) && !(topLevel.Length >= 3 && !numbered.Groups["num"].Value.Contains('.'));
+            return title.Length > 0 && char.IsLetter(title[0]) && !char.IsLower(title[0])
+                && !(topLevel.Length >= 3 && !numbered.Groups["num"].Value.Contains('.'));
         }
 
         // "LEAVE APPROVAL" or "Functional requirements:"
@@ -278,8 +301,18 @@ public static partial class SourceChunker
     [GeneratedRegex(@"^#{1,6}\s+\S")]
     private static partial Regex MarkdownHeading();
 
-    [GeneratedRegex(@"^(?:section|chapter|part|appendix|module)\s+[0-9IVXLA-Z]+\b", RegexOptions.IgnoreCase)]
+    // Case-sensitive: "Section", "SECTION", then a number ("7", "3.2"), a Roman numeral or one capital letter.
+    [GeneratedRegex(@"^(?:Section|Chapter|Part|Appendix|Module|SECTION|CHAPTER|PART|APPENDIX|MODULE)\s+(?:\d+(?:\.\d+)*|[IVXLC]+|[A-Z])\b")]
     private static partial Regex NamedSection();
+
+    // Case-sensitive "ID" (or "Req ID", "Requirement ID", "No.", "Ref.", "#"), then a capitalised column name
+    // and at most five more words, letters only.
+    [GeneratedRegex(@"^(?:ID|Req\.?\s?ID|Requirement\s+ID|No\.|Ref\.|#)\s+[A-Z][A-Za-z]*(?:\s+[A-Za-z]+){0,5}$")]
+    private static partial Regex ColumnHeaderRow();
+
+    // "14 / 15", "3/15", "Page 3 of 15", "Page 3".
+    [GeneratedRegex(@"^(?:\d{1,4}\s*/\s*\d{1,4}|Page\s+\d{1,4}(?:\s*(?:of|/)\s*\d{1,4})?)$", RegexOptions.IgnoreCase)]
+    private static partial Regex PageCounter();
 
     [GeneratedRegex(@"^(?<num>\d+(?:\.\d+)*)\.?\s+(?<title>\S)")]
     private static partial Regex NumberedHeading();

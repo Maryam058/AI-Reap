@@ -11,8 +11,8 @@ const VISIBLE_ITEMS = 8;
 /**
  * "How to meet this" for one failing exit check (ExitCheckGuidanceService): what blocks it, grouped
  * by what each blocker needs, who can resolve it - the viewer, or which role/member - and a link to
- * the existing screen where that is done. Purely navigational; every action stays on its own screen
- * under the backend's rules.
+ * the existing screen where that is done. Navigational: the "Generate Missing …" action for missing artifacts
+ * sits on the check's row (CheckList), so it is seen without opening this.
  */
 export function CheckGuidance({
   projectId,

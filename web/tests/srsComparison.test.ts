@@ -37,15 +37,31 @@ const changes = [
 test('"All changes" is everything except Unchanged; each filter shows its own kind', () => {
   assert.deepEqual(filterChanges(changes, 'changes').map((c) => c.kind), [1, 2, 3, 4]);
   assert.equal(filterChanges(changes, 'unchanged').length, 2);
-  assert.deepEqual(filterChanges(changes, 'uncertain').map((c) => c.kind), [4]);
-  assert.deepEqual(filterChanges(changes, 'removed').map((c) => c.kind), [3]);
+  const open = changes.map((c) => ({ ...c, outcome: 'open' }) as SrsChange);
+  assert.deepEqual(filterChanges(open, 'uncertain').map((c) => c.kind), [4]);
+  assert.deepEqual(filterChanges(open, 'removed').map((c) => c.kind), [3]);
 });
 
-test('filter counts come from the server summary', () => {
+test('All changes and Unchanged counts come from the server summary', () => {
   const summary = { new: 4, modified: 3, unchanged: 65, removed: 1, uncertain: 1, idChanged: 1, reworded: 1 };
   assert.equal(filterCount({ summary, changes: [] }, 'changes'), 9);
   assert.equal(filterCount({ summary, changes: [] }, 'unchanged'), 65);
-  assert.equal(filterCount({ summary, changes: [] }, 'new'), 4);
+});
+
+test('New, Modified, Uncertain and Removed list and count only changes still waiting for a decision', () => {
+  const summary = { new: 3, modified: 1, unchanged: 0, removed: 1, uncertain: 0, idChanged: 0, reworded: 0 };
+  const list = [
+    change({ kind: 2, outcome: 'open' } as Partial<SrsChange>),
+    change({ kind: 2, outcome: 'awaitingApproval', reviewStatus: 1 } as Partial<SrsChange>),
+    change({ kind: 2, outcome: 'rejected', reviewStatus: 2 } as Partial<SrsChange>),
+    change({ kind: 1, outcome: 'modificationRequested', reviewStatus: 3 } as Partial<SrsChange>),
+    change({ kind: 3, outcome: 'retired', reviewStatus: 7 } as Partial<SrsChange>),
+  ];
+  assert.deepEqual(filterChanges(list, 'new').map((c) => c.outcome), ['open']);
+  assert.equal(filterCount({ summary, changes: list }, 'new'), 1);
+  assert.equal(filterCount({ summary, changes: list }, 'modified'), 1);
+  assert.equal(filterCount({ summary, changes: list }, 'removed'), 0);
+  assert.equal(filterChanges(list, 'changes').length, 5);
 });
 
 test('labels say plainly how something was matched, and never call a proposal approved', () => {

@@ -44,9 +44,11 @@ import {
 } from '../lib/bulkTestGeneration';
 import { planBulkCriteria, type BulkCriteriaPlan } from '../lib/bulkAcceptanceCriteria';
 import { BulkCriteriaPanel } from './BulkCriteriaPanel';
+import { NEEDS_STORY_HINT, criteriaFailureText, requirementNeeds, usableStories, type RequirementArtifactKind } from '../lib/requirementArtifacts';
+import { RequirementArtifactActions, type RequirementGeneration } from './RequirementArtifactActions';
 import { analysisCompletenessNotice, generationCompletenessNotice, type CompletenessNotice } from '../lib/completeness';
 import { latestRequest, nextStamp, type DisclosureRequest } from '../lib/disclosure';
-import { isDraftBucket } from '../lib/requirements';
+import { BUCKET_LABEL, bucketOf, type RequirementBucket } from '../lib/requirements';
 import { apiResourceOf, byField, groupByRequirement, groupByValue, plural, statusSummary, type ArtifactGroup } from '../lib/grouping';
 import { decisionRequest } from '../lib/artifactDecision';
 import { decisionErrorText, decisionSuccessText, isStaleVersion, type DecisionKind, type DecisionOutcome } from '../lib/decisionFeedback';
@@ -68,6 +70,7 @@ import {
   provenanceCounts,
   shouldAutoExtract,
   splitSuggestions,
+  isProposedSuggestion,
   type AdditionalPanel,
 } from '../lib/suggestions';
 import { CollectionGroup, CollectionGroups, CollectionSection, GeneratedOverview, StatusCounts, type OverviewItem } from './GeneratedCollection';
@@ -75,6 +78,9 @@ import { EmptyState } from './ui/EmptyState';
 import { AiRunPanel } from './AiRunPanel';
 import { SrsVersionsPanel } from './SrsVersionsPanel';
 import { isWorkingSource } from '../lib/srsVersions';
+import { activeBulkRun, busyText, claimBulkRun } from '../lib/generationGate';
+import { activeMissingRunLabel } from '../hooks/useMissingArtifacts';
+import { onArtifactsGenerated } from '../hooks/useMissingArtifacts';
 import { IconAlert, IconCheck, IconCheckCircle, IconChevronDown, IconDocument, IconInbox, IconLock, IconSparkles, IconUpload, IconX } from './icons';
 
 /** Which SDLC phase's slice of the requirement pipeline to render. Each phase page mounts its own view. */
@@ -171,6 +177,26 @@ export function RequirementWorkspace({
   // The source shown now, so a long bulk run refreshes the current tab rather than the one it started on.
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
+
+  // "Generate Missing Artifacts" (lifecycle checks) may add artifacts while this page is open: re-read the tab shown.
+  useEffect(
+    () =>
+      onArtifactsGenerated(projectId, () => {
+        const current = selectedIdRef.current;
+        if (current) void loadDerived(current);
+      }),
+    // loadDerived reads the latest state through refs and setters; re-subscribing per render is unnecessary.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projectId],
+  );
+  // While a "Generate Missing …" run (from any checklist row or stage panel) runs on this project, a single generation
+  // here could fill the same gap twice. Checked through the run itself: its label names the kinds it generates.
+  const missingRunBlocks = () => {
+    const label = activeMissingRunLabel(projectId);
+    if (!label) return false;
+    setError(busyText(label));
+    return true;
+  };
 
   const loadSources = async () => {
     try {
@@ -413,7 +439,7 @@ export function RequirementWorkspace({
 
   // A source-level generation step: asked first when the source already has saved items of that kind.
   const runSourceGeneration = async (key: string, existing: number, noun: [string, string], generate: (sourceId: string) => Promise<unknown>) => {
-    if (!selectedId) return;
+    if (!selectedId || missingRunBlocks()) return;
     const sourceId = selectedId;
     if (!(await confirmRegenerate({ existing, detail: existingCountText(existing, noun) }))) return;
     if (selectedIdRef.current !== sourceId) return;
@@ -446,8 +472,14 @@ export function RequirementWorkspace({
   // given more. Nothing is overwritten, so there is no "generate again?" question; a failure is recorded and the
   // run continues with the next story.
   const onGenerateMissingCriteria = async () => {
-    if (bulkCriteriaActive.current || !selectedId) return;
+    // Never alongside a requirement card's own criteria run: both could target the same user story.
+    if (bulkCriteriaActive.current || !selectedId || [...reqGenActive.current].some((k) => k.endsWith('|criteria'))) return;
     const sourceId = selectedId;
+    const release = claimBulkRun(projectId, 'Generate Missing Acceptance Criteria');
+    if (!release) {
+      setError(busyText(activeBulkRun(projectId) ?? 'Another generation run'));
+      return;
+    }
     bulkCriteriaActive.current = true;
     setBulkCriteriaStarting(true);
     setError(null);
@@ -484,6 +516,7 @@ export function RequirementWorkspace({
       onChange?.();
     } finally {
       bulkCriteriaActive.current = false;
+      release();
     }
   };
 
@@ -506,7 +539,79 @@ export function RequirementWorkspace({
       onChange?.();
     });
 
+  // A functional requirement card's "Generate User Story" / "Generate Acceptance Criteria": only the missing artifact,
+  // only for that requirement, linked to it (stories: POST .../generate-user-stories; criteria: the requirement's user
+  // stories through the existing per-story request). Both are "only if missing" on the server, so nothing existing is
+  // changed or duplicated and nothing is approved - hence no "generate again?" question. One run per requirement and
+  // kind at a time; a failure keeps its message and offers Retry, which generates only what is still missing.
+  const [reqGen, setReqGen] = useState<Record<string, RequirementGeneration>>({});
+  const reqGenActive = useRef<Set<string>>(new Set());
+  const reqGenKey = (frId: string, kind: RequirementArtifactKind) => `${frId}|${kind}`;
+  const reqGenRunning = (kind: RequirementArtifactKind) => Object.entries(reqGen).some(([k, g]) => k.endsWith(`|${kind}`) && g.state === 'running');
+  const onGenerateForRequirement = async (fr: ArtifactSummary, kind: RequirementArtifactKind) => {
+    const key = reqGenKey(fr.id, kind);
+    if (reqGenActive.current.has(key) || !selectedId) return;
+    const sourceId = selectedId;
+    const previous = reqGen[key];
+    reqGenActive.current.add(key);
+    const set = (g: RequirementGeneration) => setReqGen((prev) => ({ ...prev, [key]: g }));
+    set({ state: 'running' });
+    const failedText = kind === 'story' ? 'Generating the user story failed. Please try again.' : 'Generating acceptance criteria failed. Please try again.';
+    const created: ArtifactSummary[] = [];
+    try {
+      let alreadyCovered = false;
+      if (kind === 'story') {
+        const result = await artifactsApi.generateUserStoriesForRequirement(fr.id, token);
+        if (Array.isArray(result)) created.push(...result);
+      } else {
+        // Coverage is re-read at click time, so criteria added meanwhile (another tab, a bulk run) are never duplicated.
+        const [all, m] = await Promise.all([artifactsApi.listForProject(projectId, token), traceabilityApi.getMatrix(projectId, token)]);
+        const current = all.find((a) => a.id === fr.id) ?? fr;
+        const needs = requirementNeeds(current, all, m);
+        if (!needs) {
+          set({ state: 'failed', error: `${fr.code} can no longer be generated for: it is rejected or retired, or its links could not be read.` });
+          return;
+        }
+        if (needs.criteria === 'needs-story') {
+          set({ state: 'failed', error: NEEDS_STORY_HINT });
+          return;
+        }
+        // A Retry after a partial run: the requirement already counts as covered, so every usable story is sent
+        // again and the server ("only if missing") generates only for the ones still without criteria.
+        const retry = previous?.state === 'failed' && !!previous.retryable;
+        const targets = needs.criteria === 'missing' ? needs.criteriaStories : retry ? usableStories(current, all, m) : [];
+        alreadyCovered = needs.criteria === 'present' && !retry;
+        // One story failing does not stop the others; what each saves is kept and never generated again.
+        const failures: { code: string; error: string }[] = [];
+        for (const story of targets) {
+          try {
+            const result = await artifactsApi.generateAcceptanceCriteria(story.id, token, { onlyIfMissing: true });
+            if (Array.isArray(result)) created.push(...result);
+          } catch (err) {
+            failures.push({ code: story.code, error: apiErrorText(err, 'the request did not complete (for example a timeout or a lost connection).') });
+          }
+        }
+        if (failures.length > 0) {
+          set({ state: 'failed', retryable: true, created: [...created], error: criteriaFailureText(created, failures) });
+          if (created.length > 0) onChange?.();
+          return;
+        }
+      }
+      set({ state: 'done', created, alreadyCovered });
+      onChange?.();
+    } catch (err) {
+      set({ state: 'failed', retryable: true, created: [...created], error: apiErrorText(err, failedText) });
+      if (created.length > 0) onChange?.();
+    } finally {
+      reqGenActive.current.delete(key);
+      // What was saved - all of it, or part of it before a failure - shows in its section, and the card's
+      // missing-artifact check is recalculated from the fresh links.
+      if (selectedIdRef.current === sourceId) await loadDerived(sourceId);
+    }
+  };
+
   const onGenerateTestCases = async (functionalRequirementId: string) => {
+    if (missingRunBlocks()) return;
     if (
       !(await confirmRegenerate({
         existing: linkedCount(functionalRequirementId, ARTIFACT_TYPE_VALUES.TestCase),
@@ -539,6 +644,11 @@ export function RequirementWorkspace({
   // given a second set; a failure is recorded and the run continues with the next requirement.
   const onGenerateAllTestCases = async () => {
     if (bulkTestsActive.current) return;
+    const release = claimBulkRun(projectId, 'Generate all test cases');
+    if (!release) {
+      setError(busyText(activeBulkRun(projectId) ?? 'Another generation run'));
+      return;
+    }
     bulkTestsActive.current = true;
     setBulkTestsStarting(true);
     setError(null);
@@ -577,6 +687,7 @@ export function RequirementWorkspace({
       onChange?.();
     } finally {
       bulkTestsActive.current = false;
+      release();
     }
   };
 
@@ -645,7 +756,10 @@ export function RequirementWorkspace({
   const implementationTasks = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.ImplementationTask);
   const testCases = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.TestCase);
   // v5 — AI-suggested requirements: never requirements until accepted, so kept out of every list above.
-  const suggestions = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.SuggestedRequirement);
+  const allSuggestions = artifacts.filter((a) => a.artifactType === ARTIFACT_TYPE_VALUES.SuggestedRequirement);
+  // Items the SRS proposes but has not built are listed apart: neither extracted requirements nor AI suggestions.
+  const proposedItems = allSuggestions.filter(isProposedSuggestion);
+  const suggestions = allSuggestions.filter((s) => !isProposedSuggestion(s));
   const suggestionGroups = splitSuggestions(suggestions);
   const requirementOrigins = provenanceCounts([...functionalRequirements, ...nonFunctionalRequirements]);
   // Extracted from the SRS (or made before provenance was tracked) vs added by accepting an AI suggestion:
@@ -699,7 +813,7 @@ export function RequirementWorkspace({
   const unlinked = orphansAmong(gaps, artifacts.map((a) => a.id)).filter((o) => stageTypes[view].includes(o.artifactType));
   const phaseArtifactCount =
     view === 'analysis'
-      ? functionalRequirements.length + nonFunctionalRequirements.length + sourceCriteria.length + suggestions.length + businessRules.length + userStories.length + acceptanceCriteria.length
+      ? functionalRequirements.length + nonFunctionalRequirements.length + sourceCriteria.length + allSuggestions.length + businessRules.length + userStories.length + acceptanceCriteria.length
       : view === 'design'
         ? designArtifacts.length + dataEntities.length + apiSpecifications.length
         : view === 'development'
@@ -779,6 +893,32 @@ export function RequirementWorkspace({
   }, [requestedFocus, requestedSection, requestedSource, selectedId, loadedFor, artifacts, sources]);
 
   const reviewProps = { canReview, canEdit: canWrite, token, onApprove, onReject, onChangeStatus, onSaved: onArtifactSaved, focus };
+  // Opens a generated artifact in its own section and brings its card into view (the guidance-link focus).
+  const showArtifact = (a: ArtifactSummary) => {
+    const request = { stamp: nextStamp(), open: true };
+    setFocus({ id: a.id, request });
+    const section = sectionForArtifactType(a.artifactType);
+    if (section) setRevealSection({ id: section, request });
+  };
+  // Analysis, Business Analyst / Administrator only (the generation endpoints' roles): each functional requirement
+  // card offers to generate what it is missing, from the artifacts and links on screen.
+  const requirementActions =
+    view === 'analysis' && canWrite && loadedFor === selectedId
+      ? (a: ArtifactSummary) =>
+          a.artifactType === ARTIFACT_TYPE_VALUES.FunctionalRequirement ? (
+            <RequirementArtifactActions
+              code={a.code}
+              needs={requirementNeeds(a, artifacts, matrix)}
+              generation={{ story: reqGen[reqGenKey(a.id, 'story')], criteria: reqGen[reqGenKey(a.id, 'criteria')] }}
+              blocked={{
+                story: busy === 'generate-stories' ? 'User stories are being generated for the whole source.' : undefined,
+                criteria: bulkCriteriaRunning ? 'Generate Missing Acceptance Criteria is running.' : undefined,
+              }}
+              onGenerate={(kind) => void onGenerateForRequirement(a, kind)}
+              onShow={showArtifact}
+            />
+          ) : null
+      : undefined;
   // `done` — how many items this step has already produced for the source; shown as a completed state.
   // The button stays usable: running it again calls the generator again, exactly as before.
   const generateButton = (key: string, label: string, busyLabel: string, run: () => unknown, disabled: boolean, primary = false, hint?: string, done = 0) => {
@@ -1086,7 +1226,7 @@ export function RequirementWorkspace({
                     }}
                   />
                 )}
-                {generateButton('generate-stories', 'Generate user stories', 'Generating…', onGenerateStories, needsFr, false, needsFrHint, userStories.length)}
+                {generateButton('generate-stories', 'Generate user stories', 'Generating…', onGenerateStories, needsFr || reqGenRunning('story'), false, needsFrHint, userStories.length)}
                 {generateButton('generate-rules', 'Extract business rules', 'Generating…', onGenerateBusinessRules, needsFr, false, needsFrHint, businessRules.length)}
               </PipelineStep>
               <PipelineStep n={3} title="Acceptance criteria">
@@ -1095,7 +1235,7 @@ export function RequirementWorkspace({
                   run={bulkCriteria && bulkCriteria.sourceId === selectedId ? bulkCriteria : null}
                   running={bulkCriteriaRunning}
                   loading={selectedId !== null && loadedFor !== selectedId}
-                  disabledHint={needsFrHint}
+                  disabledHint={needsFrHint ?? (reqGenRunning('criteria') ? 'Acceptance criteria are being generated for a requirement. Wait for it to finish.' : undefined)}
                   retrying={busy?.startsWith('generate-ac-') ? busy.slice('generate-ac-'.length) : null}
                   onGenerate={onGenerateMissingCriteria}
                   onRetry={onRetryCriteria}
@@ -1307,7 +1447,7 @@ export function RequirementWorkspace({
               )}
               {extractedFrs.length > 0 && (
                 <ArtifactSection id="sec-functional" title="Functional Requirements Extracted from SRS" noun={['requirement', 'requirements']} items={extractedFrs}
-                  groups={frGroups} groupEyebrow="Actor" reveal={reveal('sec-functional')} {...reviewProps} />
+                  groups={frGroups} groupEyebrow="Actor" reveal={reveal('sec-functional')} {...reviewProps} cardExtra={requirementActions} />
               )}
               {extractedNfrs.length > 0 && (
                 <ArtifactSection id="sec-nonfunctional" title="Non-Functional Requirements Extracted from SRS" noun={['requirement', 'requirements']} items={extractedNfrs}
@@ -1316,6 +1456,23 @@ export function RequirementWorkspace({
               {extractedCriteria.length > 0 && (
                 <ArtifactSection id="sec-source-criteria" title="Acceptance Criteria Extracted from SRS" noun={['criterion', 'criteria']} items={extractedCriteria}
                   reveal={reveal('sec-source-criteria')} {...reviewProps} />
+              )}
+              {proposedItems.length > 0 && (
+                <CollectionSection
+                  id="sec-proposed"
+                  title="Proposed in the SRS (Not Built)"
+                  count={proposedItems.length}
+                  summary={`${proposedItems.filter(isFunctionalSuggestion).length} FR · ${proposedItems.filter((s) => !isFunctionalSuggestion(s)).length} NFR · from the SRS, not AI-generated`}
+                  description="Items the SRS itself lists as proposed and not yet built. They are not requirements the SRS states, and not AI suggestions: each shows the SRS wording and section. Accepting one adds it as a draft requirement that is reviewed and approved like any other."
+                  bulkControls={proposedItems.length > 1}
+                  reveal={reveal('sec-proposed')}
+                >
+                  <ul className="artifact-list">
+                    {proposedItems.map((s) => (
+                      <SuggestedRequirementCard key={s.id} suggestion={s} canDecide={canWrite} token={token} onChanged={onArtifactSaved} collapsible={proposedItems.length > 1} />
+                    ))}
+                  </ul>
+                </CollectionSection>
               )}
               {(suggestions.length > 0 || (extractionStatus?.needsClarification.openQuestions ?? 0) > 0) && (
                 <SuggestedRequirementsSections
@@ -1330,7 +1487,7 @@ export function RequirementWorkspace({
               )}
               {acceptedGenerated.length > 0 && (
                 <ArtifactSection id="sec-accepted-generated" title="Accepted AI-Generated Requirements" noun={['requirement', 'requirements']} items={acceptedGenerated}
-                  reveal={reveal('sec-accepted-generated')} {...reviewProps} />
+                  reveal={reveal('sec-accepted-generated')} {...reviewProps} cardExtra={requirementActions} />
               )}
               {businessRules.length > 0 && (
                 <ArtifactSection id="sec-rules" title="Business Rules" noun={['rule', 'rules']} items={businessRules}
@@ -2007,6 +2164,7 @@ function ArtifactSection({
   onSaved,
   onGenerateTestCases,
   focus,
+  cardExtra,
 }: {
   id?: string;
   title: string;
@@ -2033,6 +2191,8 @@ function ArtifactSection({
   onGenerateTestCases?: (id: string) => Promise<unknown>;
   /** A guidance deep link's target: its group and card open, and the card is highlighted. */
   focus?: { id: string; request: DisclosureRequest } | null;
+  /** Extra actions on a card (Analysis requirements: generate what the requirement is missing). */
+  cardExtra?: (artifact: ArtifactSummary) => ReactNode;
 }) {
   // A lone item is shown in full; in a collection, cards start compact.
   const collapsible = items.length > 1;
@@ -2040,14 +2200,22 @@ function ArtifactSection({
     await onChangeStatus(artifactId, status);
   };
   const generateTests = onGenerateTestCases && (async (frId: string) => void (await onGenerateTestCases(frId)));
-  // Draft filter, toggled from the "N draft" count. While on, only draft-bucket items are shown (the rest stay
-  // mounted, hidden) and the request opens the section, their groups and their cards; later clicks or
-  // Expand/Collapse all still win. Off restores the normal list and each card's own open state.
-  const [draftFilter, setDraftFilter] = useState<DisclosureRequest | null>(null);
-  const draftCount = items.filter(isDraftBucket).length;
-  const draftOnly = draftCount > 0 ? draftFilter : null;
-  const toggleDraft = () => setDraftFilter(draftOnly ? null : { stamp: nextStamp(), open: true });
-  const filteredOut = (a: ArtifactSummary) => draftOnly !== null && !isDraftBucket(a);
+  // Status filter, toggled from a count ("8 in review", "12 approved"…). While on, only the items that were in
+  // that status when it was clicked are shown (the rest stay mounted, hidden) and the request opens the
+  // section, their groups and their cards; later clicks or Expand/Collapse all still win. The members are
+  // fixed at the click, so an item approved from an "in review" filter stays in place, closed, with its
+  // outcome, instead of vanishing. Off restores the normal list and each card's own open state.
+  const [statusFilter, setStatusFilter] = useState<{ bucket: RequirementBucket; ids: ReadonlySet<string>; request: DisclosureRequest } | null>(null);
+  const activeFilter = statusFilter && items.some((a) => statusFilter.ids.has(a.id)) ? statusFilter : null;
+  const filterOpen = activeFilter?.request ?? null;
+  const toggleStatus = (bucket: RequirementBucket) =>
+    setStatusFilter(
+      activeFilter?.bucket === bucket
+        ? null
+        : { bucket, ids: new Set(items.filter((a) => bucketOf(a.status) === bucket).map((a) => a.id)), request: { stamp: nextStamp(), open: true } },
+    );
+  const inFilter = (a: ArtifactSummary) => activeFilter !== null && activeFilter.ids.has(a.id);
+  const filteredOut = (a: ArtifactSummary) => activeFilter !== null && !activeFilter.ids.has(a.id);
   const list = (members: ArtifactSummary[]) => (
     <ul className="artifact-list">
       {members.map((a) => (
@@ -2064,8 +2232,9 @@ function ArtifactSection({
           onSaved={onSaved}
           onGenerateTestCases={generateTests}
           collapsible={collapsible}
-          reveal={latestRequest(focus?.id === a.id ? focus.request : null, filteredOut(a) ? null : draftOnly)}
+          reveal={latestRequest(focus?.id === a.id ? focus.request : null, inFilter(a) ? filterOpen : null)}
           focused={focus?.id === a.id}
+          extraActions={cardExtra?.(a)}
         />
       ))}
     </ul>
@@ -2078,15 +2247,15 @@ function ArtifactSection({
       id={id}
       title={title}
       count={items.length}
-      summary={<StatusCounts items={items} lead={summary} draftOnly={draftOnly !== null} onToggleDraft={toggleDraft} />}
+      summary={<StatusCounts items={items} lead={summary} active={activeFilter?.bucket ?? null} onToggle={toggleStatus} />}
       description={description ?? (id ? SECTION_GLOSSARY[id] && glossary(SECTION_GLOSSARY[id])?.definition : undefined)}
       bulkControls={collapsible || (groups?.length ?? 0) > 1}
-      reveal={latestRequest(reveal, draftOnly)}
+      reveal={latestRequest(reveal, filterOpen)}
     >
       {groups ? (
         <CollectionGroups>
           {groups.map((g, i) => {
-            const drafts = draftOnly ? g.items.filter(isDraftBucket).length : 0;
+            const matches = activeFilter ? g.items.filter(inFilter).length : 0;
             return (
               <CollectionGroup
                 key={g.key}
@@ -2095,8 +2264,8 @@ function ArtifactSection({
                 label={g.label}
                 count={g.items.length}
                 countLabel={
-                  draftOnly
-                    ? `${drafts} draft of ${plural(g.items.length, noun[0], noun[1])}`
+                  activeFilter
+                    ? `${matches} ${BUCKET_LABEL[activeFilter.bucket].toLowerCase()} of ${plural(g.items.length, noun[0], noun[1])}`
                     : plural(g.items.length, noun[0], noun[1])
                 }
                 emptyLabel={emptyGroupLabel}
@@ -2105,9 +2274,9 @@ function ArtifactSection({
                 defaultOpen={items.length <= 6 || i === firstFilled}
                 reveal={latestRequest(
                   focus && g.items.some((a) => a.id === focus.id) ? focus.request : groupReveal?.(g),
-                  drafts > 0 ? draftOnly : null,
+                  matches > 0 ? filterOpen : null,
                 )}
-                hidden={draftOnly !== null && drafts === 0}
+                hidden={activeFilter !== null && matches === 0}
               >
                 {list(g.items)}
               </CollectionGroup>

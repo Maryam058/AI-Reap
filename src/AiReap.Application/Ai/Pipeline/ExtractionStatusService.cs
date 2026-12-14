@@ -11,9 +11,16 @@ namespace AiReap.Application.Ai.Pipeline;
 
 // v6 — one read-only view of what extraction found for a requirement source, so a person sees at once:
 //   Present        what the SRS itself states (SourceRequirementInventory: FR / NFR / AC by ID, no AI);
-//   Extracted      what was extracted from it (FR, NFR and requirement-level acceptance criteria saved with
-//                  provenance "srs" or "clarification"), and per source ID whether it was extracted;
-//   MissingIds     source IDs nothing extracted cites;
+//   Extracted      the present IDs that were extracted (an FR, NFR or requirement-level acceptance criterion saved
+//                  with provenance "srs" or "clarification" stands for them), by kind - SourceIdCounting - and
+//                  per source ID whether it was extracted; ExtractedWithoutId: such artifacts that stand for no
+//                  present ID (all of them when the source has no IDs), by artifact type;
+//   MissingIds     source IDs nothing extracted of their own kind cites; ReferencedIds: those of them artifacts of another
+//                  kind cite (an FR listing AC IDs) - shown apart, never extracted; OtherIdList: IDs that are not
+//                  FR/NFR/AC (listed, not counted); NotCriterionIds: acceptance-criterion IDs the source itself says are
+//                  not criteria (a numbering note) - never present, missing or extracted (SourceRequirementInventory);
+//   Proposed      items the SRS lists as proposed and not built (SuggestedRequirement, proposed_in_source) - never
+//                  extracted requirements and never AI suggestions;
 //   Suggestions    what the AI suggested to fill gaps, by decision (never part of the extracted counts);
 //   NeedsClarification  open clarification questions, and pending suggestions about unclear requirements.
 // State: not_started (no extraction recorded), running (in this process or as a batched run), completed.
@@ -27,9 +34,26 @@ public record ExtractionKindCounts(int Functional, int NonFunctional, int Accept
     public int Total => Functional + NonFunctional + AcceptanceCriteria;
 }
 
-public record ExtractionIdStatus(string Id, string Kind, string? Section, bool Extracted, string? ArtifactCode);
+// Extracted / ArtifactCode: by an artifact of the ID's own kind. ReferencedBy: codes of artifacts of another kind that
+// cite the ID while nothing of its own kind does (an FR listing an AC ID) - a reference, not an extraction.
+public record ExtractionIdStatus(string Id, string Kind, string? Section, bool Extracted, string? ArtifactCode)
+{
+    public IReadOnlyList<string> ReferencedBy { get; init; } = [];
+
+    // The source says this ID is not a criterion (Kind is "other"): shown as such, never missing.
+    public bool NotACriterion { get; init; }
+}
+
+// A present ID not extracted as its own kind but cited by artifacts of another kind.
+public record ExtractionReferencedId(string Id, string Kind, IReadOnlyList<string> CitedBy);
 
 public record ExtractionSuggestionCounts(int Pending, int AlreadyCovered, int Accepted, int Rejected, int PendingFunctional, int PendingNonFunctional, int PendingAcceptanceCriteria);
+
+// Items the SRS proposes but has not built, by type, and how many still await a decision.
+public record ExtractionProposedCounts(int Functional, int NonFunctional, int Pending)
+{
+    public int Total => Functional + NonFunctional;
+}
 
 public record ExtractionClarificationCounts(int OpenQuestions, int UnclearRequirementSuggestions)
 {
@@ -73,6 +97,13 @@ public record ExtractionStatus(
     ExtractionClarificationCounts NeedsClarification)
 {
     public GapAnalysisStatus GapAnalysis { get; init; } = new(GapAnalysisStatus.NotRun, []);
+    public ExtractionKindCounts ExtractedWithoutId { get; init; } = new(0, 0, 0);
+    public ExtractionProposedCounts Proposed { get; init; } = new(0, 0, 0);
+    public IReadOnlyList<string> OtherIdList { get; init; } = [];
+    // Acceptance-criterion IDs the source says are not criteria (numbering notes): not in OtherIdList, never missing.
+    public IReadOnlyList<string> NotCriterionIds { get; init; } = [];
+    // Missing IDs (also in MissingIds) that artifacts of another kind cite; never counted as extracted.
+    public IReadOnlyList<ExtractionReferencedId> ReferencedIds { get; init; } = [];
     public AdditionalGenerationStatus AdditionalGeneration { get; init; } =
         new(AdditionalGenerationStatus.NotAvailable, null, null, new ExtractionKindCounts(0, 0, 0));
 
@@ -136,24 +167,29 @@ public class ExtractionStatusService : IExtractionStatusService
             .Where(x => x.Provenance.Provenance != RequirementProvenanceFields.AcceptedSuggestion)
             .ToList();
 
-        var codeById = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (artifact, provenance) in extracted.OrderBy(x => x.Artifact.Code, StringComparer.Ordinal))
-        {
-            foreach (var id in provenance.Ids)
-            {
-                codeById.TryAdd(id, artifact.Code);
-            }
-        }
-
+        // An ID is extracted only by an artifact of its own kind (SourceIdCounting): an FR citing AC IDs is a reference.
         var inventory = SourceRequirementInventory.Build(source.RawText);
+        var counts = SourceIdCounting.Count(inventory,
+            extracted.Select(x => new SourceIdCounting.Citation(SourceIdCounting.KindOf(x.Artifact.ArtifactType)!, x.Artifact.Code, x.Provenance.Ids)));
+        var codeById = counts.CodeById;
+        var referencedBy = counts.ReferencedIds.ToDictionary(r => r.Id, r => r.CitedBy, StringComparer.OrdinalIgnoreCase);
         var ids = inventory.Items
-            .Select(i => new ExtractionIdStatus(i.Id, i.Kind, i.Section, codeById.ContainsKey(i.Id), codeById.GetValueOrDefault(i.Id)))
+            .Select(i => new ExtractionIdStatus(i.Id, i.Kind, i.Section, codeById.ContainsKey(i.Id), codeById.GetValueOrDefault(i.Id))
+            {
+                ReferencedBy = referencedBy.GetValueOrDefault(i.Id) ?? [],
+                NotACriterion = i.NotACriterion
+            })
             .ToList();
-        var counted = ids.Where(i => i.Kind != SourceRequirementInventory.Other).ToList();
+        var presentIds = inventory.Items.Select(i => i.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var withoutId = extracted.Where(x => !x.Provenance.Ids.Any(presentIds.Contains)).Select(x => x.Artifact.ArtifactType).ToList();
 
-        var suggestions = artifacts.Where(a => a.ArtifactType == ArtifactType.SuggestedRequirement)
+        // Items the SRS proposes (not built) are kept apart: not AI suggestions, so not in Suggestions, not in the
+        // additional-requirements workflow and not "needs clarification".
+        var allSuggestions = artifacts.Where(a => a.ArtifactType == ArtifactType.SuggestedRequirement)
             .Select(a => (Artifact: a, Payload: SuggestedRequirementService.Read(a.DataJson)))
             .ToList();
+        var proposed = allSuggestions.Where(s => s.Payload.IsProposedInSource && s.Artifact.Status != ArtifactStatus.Rejected).ToList();
+        var suggestions = allSuggestions.Where(s => !s.Payload.IsProposedInSource).ToList();
         var pending = suggestions.Where(s => s.Artifact.Status == ArtifactStatus.AiGenerated && s.Payload.CoveredBy.Count == 0).ToList();
 
         var questions = await ClarificationVisibility.FilterAsync(_db,
@@ -205,13 +241,10 @@ public class ExtractionStatusService : IExtractionStatusService
             // Never for a later SRS version: it is processed by the version workflow, never extracted on its own.
             AutoExtract: analysisDone && state == ExtractionStatus.NotStarted && !string.IsNullOrWhiteSpace(source.RawText)
                 && !AiReap.Application.RequirementSources.SrsVersions.IsLaterVersion(source),
-            Present: new ExtractionKindCounts(inventory.FunctionalCount, inventory.NonFunctionalCount, inventory.AcceptanceCriterionCount),
-            Extracted: new ExtractionKindCounts(
-                extracted.Count(x => x.Artifact.ArtifactType == ArtifactType.FunctionalRequirement),
-                extracted.Count(x => x.Artifact.ArtifactType == ArtifactType.NonFunctionalRequirement),
-                extracted.Count(x => x.Artifact.ArtifactType == ArtifactType.RequirementAcceptanceCriterion)),
-            OtherIds: ids.Count - counted.Count,
-            MissingIds: counted.Where(i => !i.Extracted).Select(i => i.Id).ToList(),
+            Present: counts.Present,
+            Extracted: counts.Extracted,
+            OtherIds: counts.OtherIds.Count,
+            MissingIds: counts.MissingIds,
             Ids: ids,
             Suggestions: new ExtractionSuggestionCounts(
                 pending.Count,
@@ -226,7 +259,18 @@ public class ExtractionStatusService : IExtractionStatusService
                 pending.Count(s => s.Payload.GapType is "ambiguous" or "conflicting" or "incomplete" or "untestable")))
         {
             GapAnalysis = gapAnalysis,
-            AdditionalGeneration = additional
+            AdditionalGeneration = additional,
+            ExtractedWithoutId = new ExtractionKindCounts(
+                withoutId.Count(t => t == ArtifactType.FunctionalRequirement),
+                withoutId.Count(t => t == ArtifactType.NonFunctionalRequirement),
+                withoutId.Count(t => t == ArtifactType.RequirementAcceptanceCriterion)),
+            Proposed = new ExtractionProposedCounts(
+                proposed.Count(s => s.Payload.RequirementType != SuggestedRequirementPayload.NonFunctional),
+                proposed.Count(s => s.Payload.RequirementType == SuggestedRequirementPayload.NonFunctional),
+                proposed.Count(s => s.Artifact.Status == ArtifactStatus.AiGenerated)),
+            OtherIdList = counts.OtherIds,
+            NotCriterionIds = inventory.NotCriterionIds,
+            ReferencedIds = counts.ReferencedIds.Select(r => new ExtractionReferencedId(r.Id, r.Kind, r.CitedBy)).ToList()
         };
     }
 

@@ -70,6 +70,19 @@ public sealed partial class RequirementExtraction
             .Where(q => string.Equals(q.From?.Trim(), RequirementEvidence.FromSrs, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(q.Quote))
             .Select(q => q.Quote)
             .ToList();
+
+        var originalModelText = modelText;
+        // A table whose header reads "ID | The system shall" leaves the model writing "The system shall let
+        // the user ..." where the row says "Let the user ...": the header phrase is not in the row, so the
+        // text is checked again without it. What is stored is still the source's own words (located below).
+        if (!string.IsNullOrWhiteSpace(modelText) && _index.Check(modelText).Status != EvidenceStatus.Verified
+            && HeaderPhrase().Match(modelText.TrimStart()) is { Success: true } phrase
+            && modelText.TrimStart()[phrase.Length..] is { Length: > 0 } rest
+            && _index.Check(rest).Status == EvidenceStatus.Verified)
+        {
+            modelText = rest;
+            srsQuotes.Add(rest);
+        }
         bool Supports(string candidate) =>
             (!string.IsNullOrWhiteSpace(modelText) && _index.Check(modelText, candidate).Status == EvidenceStatus.Verified)
             || srsQuotes.Any(q => _index.Check(q, candidate).Status == EvidenceStatus.Verified);
@@ -80,14 +93,46 @@ public sealed partial class RequirementExtraction
 
         string? text = null;
         (int Start, int End)? range = null;
+        (int Start, int End)? Place(string quote)
+        {
+            var definitions = id is null ? [] : _index.DefinitionsOf(id);
+            var places = _index.Locate(quote);
+            return places.Cast<(int Start, int End)?>()
+                       .FirstOrDefault(p => definitions.Any(d => p!.Value.Start >= d.Start && p.Value.End <= d.End))
+                   ?? places.Cast<(int Start, int End)?>().FirstOrDefault();
+        }
+
         if (!string.IsNullOrWhiteSpace(modelText) && _index.Check(modelText, id).Status == EvidenceStatus.Verified)
         {
             text = Collapse(modelText);
-            var definitions = id is null ? [] : _index.DefinitionsOf(id);
-            var places = _index.Locate(modelText);
-            range = places.Cast<(int Start, int End)?>()
-                        .FirstOrDefault(p => definitions.Any(d => p!.Value.Start >= d.Start && p.Value.End <= d.End))
-                    ?? places.Cast<(int Start, int End)?>().FirstOrDefault();
+            range = Place(modelText);
+            if (!ReferenceEquals(modelText, originalModelText) && range is { } located)
+            {
+                // The text found without the header phrase: store the source's spelling of it (with the punctuation
+                // that closes it - the located range covers words only).
+                var end = located.End;
+                while (end < _text.Length && _text[end] is '.' or '!' or '?' or ';' or ')' or '"' or '\'' or '”' or '’') end++;
+                range = located = (located.Start, end);
+                text = Collapse(_text[located.Start..located.End]);
+            }
+
+            // A text that stops mid-sentence where the requirement's own passage goes on ("... for each rule
+            // in" when the row ends "... for each rule in section 7.") is completed to the end of that sentence
+            // from the passage, so the stored statement is whole.
+            if (id is not null && !SentenceEnds().IsMatch(text) && _index.DefinitionsOf(id) is [var own, ..])
+            {
+                var passage = PassageText(_text[own.Start..own.End], id);
+                if (passage.Length > text.Length && passage.StartsWith(text, StringComparison.Ordinal) && passage[text.Length] == ' ')
+                {
+                    var close = NextSentenceClose().Match(passage, text.Length);
+                    var completed = close.Success ? passage[..(close.Index + close.Length)].TrimEnd() : passage;
+                    if (!completed.EndsWith('…') && Place(completed) is { } whole)
+                    {
+                        text = completed;
+                        range = whole;
+                    }
+                }
+            }
         }
         var row = id is not null && _index.DefinitionsOf(id) is [var first, ..] ? TableRow(id, first.Start) : null;
         if (text is null && row?.Requirement is { } cell)
@@ -114,6 +159,37 @@ public sealed partial class RequirementExtraction
 
         return new Original(id, string.IsNullOrWhiteSpace(text) ? null : text, priority,
             range is { } at && text is not null ? Passage(id, text, at.Start, at.End) : null);
+    }
+
+    // Whether a resolved item is one the source proposes but does not have: it has no requirement ID of its own,
+    // the source does define requirement IDs, and its passage sits in a section that the source itself says is
+    // proposed / not built ("The items in the right column are proposed and not built", "Needed for production").
+    // Such an item is not a requirement of the source - it is kept as "Proposed in the SRS (not built)"
+    // (SuggestedRequirement, gap type proposed_in_source), never as an FR/NFR. An item without an ID anywhere
+    // else (a prose requirement) is unchanged.
+    public bool IsProposed(Original original)
+    {
+        if (original.Id is not null || original.Passage?.Line is not int line || _defined.Count == 0) return false;
+        return ProposedSectionAt(line) is not null;
+    }
+
+    // The heading of the section holding a line when that section (its heading and the text from it down to the
+    // line) says its items are proposed / not built; else null.
+    public string? ProposedSectionAt(int line)
+    {
+        if (line < 0 || line >= _lineStarts.Length) return null;
+        var sb = new StringBuilder();
+        for (var k = line; k >= 0; k--)
+        {
+            var text = LineText(k).Trim();
+            sb.Insert(0, text + "\n");
+            if (k < line && SourceChunker.IsSectionHeading(text) && !StartsWithId(text) && !SourceChunker.IsColumnHeaderRow(text))
+            {
+                return ProposedCue().IsMatch(sb.ToString()) ? text : null;
+            }
+        }
+
+        return null;
     }
 
     // The gap type a listed requirement is moved to suggestions under, or null when it stays a requirement.
@@ -322,7 +398,7 @@ public sealed partial class RequirementExtraction
     private static string PassageText(string passage, string id)
     {
         var lines = passage.Replace("\r\n", "\n").Split('\n')
-            .Where(l => !PageFooter().IsMatch(l))
+            .Where(l => !PageFooter().IsMatch(l) && !SourceChunker.IsPageCounter(l))
             .ToList();
         var text = Collapse(string.Join(' ', lines));
         var at = text.IndexOf(id, StringComparison.OrdinalIgnoreCase);
@@ -365,6 +441,23 @@ public sealed partial class RequirementExtraction
 
     [GeneratedRegex(@"^\s*Page\s+\d+\s+of\s+\d+\s*$", RegexOptions.IgnoreCase)]
     private static partial Regex PageFooter();
+
+    // What a source writes over items it has not built: "proposed and not built", "not yet implemented",
+    // "Needed for production", "planned for a future release". Plain "proposed" is not enough ("never shows
+    // proposed visits" describes a feature).
+    [GeneratedRegex(@"proposed\s+(?:and|but)\s+not\s+(?:yet\s+)?(?:built|implemented)|\bnot\s+yet\s+(?:built|implemented)\b|needed\s+for\s+production|planned\s+for\s+(?:a\s+)?(?:future|later)\s+(?:release|phase|version)", RegexOptions.IgnoreCase)]
+    private static partial Regex ProposedCue();
+
+    // "The system shall ", "The system must ", "System shall ": a column header phrase, not row text.
+    [GeneratedRegex(@"^(?:the\s+)?system\s+(?:shall|must|should|will)\s+", RegexOptions.IgnoreCase)]
+    private static partial Regex HeaderPhrase();
+
+    // A text that already ends a sentence, and the next sentence end in a passage ("1.5 seconds" is not one).
+    [GeneratedRegex(@"[.!?][""'”’)\]]*$")]
+    private static partial Regex SentenceEnds();
+
+    [GeneratedRegex(@"[.!?][""'”’)\]]*(?=\s|$)")]
+    private static partial Regex NextSentenceClose();
 
     [GeneratedRegex(@"^[\s:.\-–—|)\]]+")]
     private static partial Regex LeadingSeparator();

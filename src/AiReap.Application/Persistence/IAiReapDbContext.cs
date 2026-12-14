@@ -41,5 +41,12 @@ public interface IAiReapDbContext
     // artifact's state without changing it (e.g. a requirement checked for promotion and not promoted).
     void MarkArtifactForConcurrencyCheck(Artifact artifact);
 
+    // Generation locks (ArtifactPersistence.SaveAsync with lock names): begins the save's transaction and takes the
+    // database lock for each of `resources` inside it, in the order given (GenerationLocks.Ordered), so every API
+    // instance waits for them. Null where the store has no such lock (the in-memory test database);
+    // ArtifactPersistence's in-process locks still apply there.
+    Task<IGenerationSaveLock?> BeginGenerationLockAsync(IReadOnlyList<string> resources, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IGenerationSaveLock?>(null);
+
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

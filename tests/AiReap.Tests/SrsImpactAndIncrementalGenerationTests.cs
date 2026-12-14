@@ -476,6 +476,47 @@ public class SrsImpactAndIncrementalGenerationTests
         Assert.Empty(noAi.Prompts);
     }
 
+    // An AI client whose answer waits until the test releases it: a request held in the middle of its AI call.
+    private sealed class HeldAi(string response) : IAiChatClient
+    {
+        private readonly TaskCompletionSource _arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string ModelName => "held-offline";
+        public Task Arrived => _arrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        public void Release() => _release.TrySetResult();
+
+        public async Task<string> CompleteAsync(string systemPrompt, string userPrompt, CancellationToken cancellationToken = default)
+        {
+            _arrived.TrySetResult();
+            await _release.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            return response;
+        }
+    }
+
+    [Fact]
+    public async Task A_V2_step_and_an_Analysis_card_generating_the_same_story_at_once_save_one_story()
+    {
+        var comparison = await ComparedAsync();
+        var fr = await AcceptAndApproveAsync(comparison, "RO-01");
+        var plan = (await Incremental(new ScriptedAiChatClient()).PreviewAsync(_v2.Id))!;
+        var step = plan.Steps.Single(s => s.RequirementArtifactId == fr.Id && s.Kind == "UserStories");
+
+        // The card's request has checked "missing" and is waiting on the AI, worded differently from the V2 step's.
+        var cardAi = new HeldAi(StoryResponse(fr).Replace("Plan a visit route", "See the day's visits on a map"));
+        var card = new UserStoryService(cardAi, _db, _ba, _access, NullLogger<UserStoryService>.Instance).GenerateStoriesForRequirementAsync(fr.Id);
+        await cardAi.Arrived;
+
+        var v2 = (await Incremental(new ScriptedAiChatClient(StoryResponse(fr))).ExecuteStepAsync(_v2.Id, new SrsIncrementalStepRequest(step.Key, step.Token, true)))!;
+        cardAi.Release();
+        var cardResult = await card;
+
+        Assert.Equal("created", v2.Outcome);
+        Assert.Empty(cardResult!);
+        var linked = Links.Where(l => l.TargetArtifactId == fr.Id && l.RelationshipType == RelationshipType.DerivedFrom).Select(l => l.SourceArtifactId).ToHashSet();
+        var story = Assert.Single(AllArtifacts, a => linked.Contains(a.Id) && a.ArtifactType == ArtifactType.UserStory);
+        Assert.Equal("Plan a visit route", story.Title);
+    }
+
     [Fact]
     public async Task A_partial_failure_keeps_what_was_generated_and_a_retry_generates_only_what_is_still_missing()
     {

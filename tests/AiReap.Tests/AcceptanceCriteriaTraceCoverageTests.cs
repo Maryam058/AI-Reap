@@ -271,4 +271,70 @@ public class AcceptanceCriteriaTraceCoverageTests
     {
         Assert.Equal(expected, SrsIdExtractor.References(text).Select(r => r.Id));
     }
+
+    // Found on a Nurse Route SRS v1.2 upload (2026-12-09): AC-04's Covers cell wrapped inside the ID GUI-MP-10
+    // ("GUI-VS-01–03, 14, GUI-" / "MP-10"). The dangling "GUI-" made the cell line look like a new row defined by
+    // GUI-VS-01, so GUI-VS-01 - a functional requirement of 3.2 - became an acceptance criterion (a traceability row),
+    // AC-04 lost its Covers, and "MP-10" passed for an ID the document defines.
+    private const string WrappedCoversSrs = """
+        3. Functional requirements
+        3.2 Visit Scheduler
+        ID Requirement Priority
+        GUI-VS-01 A one-row toolbar shall show: title, Visit date, Auto-plan, Fill
+        gaps and Style. Every button shall have an icon and a tooltip.
+        M
+        GUI-VS-02 Fill gaps shall be disabled when every patient of the selected day is scheduled. M
+        GUI-VS-03 A KPI strip shall show, for the selected day: Nurses on duty and Patients. M
+        GUI-VS-14 Every action that changes the plan shall confirm with a toast. M
+        3.3 Schedule map
+        ID Requirement Priority
+        GUI-MP-10 The map shall play the new day after a re-plan. M
+        6. Acceptance criteria
+        # Scenario Covers
+        AC-03 Side panel = Hidden shows a full-width map.
+        GUI-VS-02
+        AC-04 Auto-plan re-plans the day, the KPI strip updates, the map plays the new
+        day and a toast appears. Fill gaps is disabled when nothing is waiting.
+        GUI-VS-01–03, 14, GUI-
+        MP-10
+        SRS — Voice Resource Management GUI Enhancement · v1.2
+        Page 16 of 20
+        AC-05 Emergency → Dispatch now places the patient first.
+        GUI-VS-14
+        """;
+
+    [Fact]
+    public void A_covers_cell_wrapped_inside_an_id_stays_the_cell_of_its_row()
+    {
+        var traces = SourceIdCoverage.Traces(WrappedCoversSrs);
+
+        Assert.False(traces.ContainsKey("GUI-VS-01"));
+        Assert.Equal(["GUI-VS-01", "GUI-VS-02", "GUI-VS-03", "GUI-VS-14", "GUI-MP-10"], traces["AC-04"]);
+
+        var inventory = SourceRequirementInventory.Build(WrappedCoversSrs);
+        Assert.Equal(SourceRequirementInventory.Functional, inventory.KindOf("GUI-VS-01"));
+        Assert.Equal(SourceRequirementInventory.AcceptanceCriterion, inventory.KindOf("AC-04"));
+        Assert.Null(inventory.KindOf("MP-10"));
+        Assert.DoesNotContain("MP-10", SourceIdCoverage.Classify(WrappedCoversSrs).Defined);
+    }
+
+    [Fact]
+    public void A_wrapped_half_id_the_document_does_not_define_is_not_joined_but_never_starts_a_row()
+    {
+        // "XY-10" is defined nowhere, so "GUI-" + "XY-10" is not joined; the cell line is still no row of GUI-VS-01.
+        var srs = WrappedCoversSrs.Replace("MP-10\n", "XY-10\n");
+
+        Assert.False(SourceIdCoverage.Traces(srs).ContainsKey("GUI-VS-01"));
+        Assert.Equal(SourceRequirementInventory.Functional, SourceRequirementInventory.Build(srs).KindOf("GUI-VS-01"));
+    }
+
+    [Theory]
+    [InlineData("GUI-VS-01–03, 14, GUI-\nMP-10\nnext", "GUI-VS-01–03, 14, GUI-MP-10\n\nnext")]
+    [InlineData("FR-01 GUI-\n  MP-10 rest", "FR-01 GUI-MP-10\n  rest")]
+    [InlineData("The pre-\nMP-10 x", "The pre-\nMP-10 x")]            // prose, not a line of IDs
+    [InlineData("FR-01, GUI-\nZZ-10", "FR-01, GUI-\nZZ-10")]            // GUI-ZZ-10 is not defined
+    public void Wrapped_ids_are_joined_only_in_a_line_of_ids_and_only_to_a_defined_id(string text, string expected)
+    {
+        Assert.Equal(expected, SrsIdExtractor.JoinWrappedIds(text + "\nGUI-MP-10 The map shall play.").Replace("\nGUI-MP-10 The map shall play.", ""));
+    }
 }

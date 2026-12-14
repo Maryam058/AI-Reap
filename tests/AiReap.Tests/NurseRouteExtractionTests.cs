@@ -204,7 +204,7 @@ public class NurseRouteExtractionTests
         Assert.Equal(
             ["functionalRequirements", "nonFunctionalRequirements", "skippedDuplicates", "sourceIdCoverage", "completeness",
              "acceptanceCriteria", "skippedAcceptanceCriteria", "unsavedAcceptanceCriteria", "acceptanceCriteriaListedAsRequirements",
-             "suggestedRequirements", "skippedSuggestions", "coveredSuggestions", "suggestionComparison", "notStatedItems"],
+             "proposedInSource", "suggestedRequirements", "skippedSuggestions", "coveredSuggestions", "suggestionComparison", "notStatedItems"],
             json.Select(kv => kv.Key));
         Assert.Empty(json["suggestedRequirements"]!.AsArray()); // v7: extraction never generates
         Assert.Equal(13, json["acceptanceCriteria"]!.AsArray().Count);

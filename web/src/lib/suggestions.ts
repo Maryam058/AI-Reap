@@ -25,7 +25,15 @@ export const GAP_LABEL: Record<string, string> = {
   objective_implied: 'Implied by a business objective',
   derived: 'Inferred from the source',
   assumption: 'Depends on an assumption',
+  proposed_in_source: 'Proposed in the SRS (not built)',
 };
+
+/** The marking of an item the SRS itself lists as proposed and not built (never an AI suggestion). */
+export const PROPOSED_LABEL = 'Proposed in the SRS (not built)';
+
+/** An item the SRS proposes but has not built: kept apart from AI suggestions and from extracted requirements. */
+export const isProposedSuggestion = (s: ArtifactSummary) =>
+  (s.data as unknown as SuggestedRequirementData).gapType === 'proposed_in_source';
 
 export const gapLabel = (gap: string | null | undefined) => (gap && GAP_LABEL[gap]) || 'Possible gap';
 
@@ -85,15 +93,59 @@ export function extractionRows(status: ExtractionStatus): { key: string; label: 
   const missing = status.missingIds.length;
   const s = status.suggestions;
   const unclear = status.needsClarification;
-  return [
-    { key: 'present', label: 'Present in the SRS', value: status.present.total === 0 ? 'No requirement IDs found' : kinds(status.present), tone: 'neutral' },
-    { key: 'extracted', label: 'Extracted from the SRS', value: kinds(status.extracted), tone: missing === 0 && status.extracted.total > 0 ? 'success' : 'neutral' },
+  // extracted counts SRS IDs; items extracted without an SRS ID are shown next to it, or instead of it when the SRS
+  // has no IDs at all (then every extracted item is one without an ID).
+  const withoutId = status.extractedWithoutId ?? { functional: 0, nonFunctional: 0, acceptanceCriteria: 0, total: 0 };
+  const extracted =
+    status.present.total === 0 && withoutId.total > 0
+      ? kinds(withoutId)
+      : `${kinds(status.extracted)}${withoutId.total > 0 ? ` · ${withoutId.total} more without an SRS ID` : ''}`;
+  const extractedTotal = status.extracted.total + withoutId.total;
+  const proposed = status.proposed;
+  const other = status.otherIdList ?? [];
+  // IDs the SRS itself says are not criteria (a numbering note): shown as such, never "not extracted yet".
+  const notCriteria = status.notCriterionIds ?? [];
+  const rows: { key: string; label: string; value: string; tone: 'neutral' | 'success' | 'warning' }[] = [
+    {
+      key: 'present',
+      label: 'Present in the SRS',
+      value:
+        status.present.total === 0
+          ? 'No requirement IDs found'
+          : `${kinds(status.present)}${other.length > 0 ? ` · ${other.length} other ID${other.length === 1 ? '' : 's'} (${other.slice(0, 6).join(', ')}${other.length > 6 ? '…' : ''})` : ''}${notCriteria.length > 0 ? ` · Not a criterion: ${notCriteria.join(', ')}` : ''}`,
+      tone: 'neutral',
+    },
+    { key: 'extracted', label: 'Extracted from the SRS', value: extracted, tone: missing === 0 && extractedTotal > 0 ? 'success' : 'neutral' },
     {
       key: 'missing',
       label: 'Not extracted yet',
       value: missing === 0 ? 'None' : `${missing}: ${status.missingIds.slice(0, 12).join(', ')}${missing > 12 ? '…' : ''}`,
       tone: missing === 0 ? 'success' : 'warning',
     },
+  ];
+  // Missing IDs that requirements of another kind cite (AC IDs an FR lists): a reference, never an extraction.
+  const referenced = status.referencedIds ?? [];
+  if (referenced.length > 0) {
+    const byKind = (k: string) => referenced.filter((r) => r.kind === k).length;
+    const parts = [
+      ['functional', 'FR'],
+      ['non_functional', 'NFR'],
+      ['acceptance_criterion', 'AC'],
+    ]
+      .filter(([k]) => byKind(k) > 0)
+      .map(([k, label]) => `${byKind(k)} ${label}`);
+    rows.push({
+      key: 'referenced',
+      label: 'Referenced by other requirements (not extracted)',
+      value: `${parts.join(' · ')}: ${referenced.slice(0, 8).map((r) => r.id).join(', ')}${referenced.length > 8 ? '…' : ''}`,
+      tone: 'neutral',
+    });
+  }
+  if (proposed && proposed.total > 0) {
+    rows.push({ key: 'proposed', label: PROPOSED_LABEL, value: `${proposed.functional} FR · ${proposed.nonFunctional} NFR`, tone: 'neutral' });
+  }
+  return [
+    ...rows,
     {
       key: 'suggested',
       label: 'Additional AI-generated (to review)',
@@ -155,6 +207,16 @@ export type AdditionalPanel =
   | { kind: 'failed'; error: string | null; gaps: RequirementGap[] }
   | { kind: 'completed'; generated: ExtractionKindCounts };
 
+/** Everything extracted, by kind: the SRS IDs extracted plus the items extracted without an SRS ID. */
+export function extractedItems(status: ExtractionStatus): ExtractionKindCounts {
+  const w = status.extractedWithoutId;
+  if (!w) return status.extracted;
+  const functional = status.extracted.functional + w.functional;
+  const nonFunctional = status.extracted.nonFunctional + w.nonFunctional;
+  const acceptanceCriteria = status.extracted.acceptanceCriteria + w.acceptanceCriteria;
+  return { functional, nonFunctional, acceptanceCriteria, total: functional + nonFunctional + acceptanceCriteria };
+}
+
 export function additionalPanel(
   status: ExtractionStatus | null,
   page: { busy: boolean; error: string | null } = { busy: false, error: null },
@@ -174,11 +236,11 @@ export function additionalPanel(
     case 'completed':
       return { kind: 'completed', generated: gen.generated };
     case 'declined':
-      return { kind: 'declined', extracted: status.extracted, gaps };
+      return { kind: 'declined', extracted: extractedItems(status), gaps };
     case 'none_needed':
-      return { kind: 'none_needed', extracted: status.extracted };
+      return { kind: 'none_needed', extracted: extractedItems(status) };
     case 'awaiting_decision':
-      return { kind: 'ask', extracted: status.extracted, gaps };
+      return { kind: 'ask', extracted: extractedItems(status), gaps };
     default:
       return { kind: 'hidden' };
   }

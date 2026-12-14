@@ -17,14 +17,37 @@ public static class ArtifactPersistence
 {
     public const int MaxSaveAttempts = 3;
 
-    public static async Task SaveAsync(IAiReapDbContext db, Func<CancellationToken, Task> prepare, CancellationToken cancellationToken)
+    public static Task SaveAsync(IAiReapDbContext db, Func<CancellationToken, Task> prepare, CancellationToken cancellationToken) =>
+        SaveAsync(db, lockResource: null, prepare, cancellationToken);
+
+    // With a lock name (GenerationLocks): `prepare` and the save run while holding that lock - in this process and, on
+    // SQL Server, in the database (one transaction per attempt, released when it commits or rolls back) - so `prepare`
+    // can check that what it generates is still missing and no other request can save it in between. Without a name,
+    // exactly as before: no lock, no transaction.
+    public static Task SaveAsync(
+        IAiReapDbContext db, string? lockResource, Func<CancellationToken, Task> prepare, CancellationToken cancellationToken) =>
+        SaveAsync(db, lockResource is null ? null : [lockResource], prepare, cancellationToken);
+
+    // Several lock names (source-level story generation: one per requirement of the source), always taken in the same
+    // order (GenerationLocks.Ordered). None, or an empty list: no lock, no transaction.
+    public static async Task SaveAsync(
+        IAiReapDbContext db, IReadOnlyCollection<string>? lockResources, Func<CancellationToken, Task> prepare, CancellationToken cancellationToken)
     {
+        var locks = lockResources is { Count: > 0 } ? GenerationLocks.Ordered(lockResources) : null;
+        using var gate = locks is null ? null : await GenerationLocks.EnterAllAsync(locks, cancellationToken);
         for (var attempt = 1; ; attempt++)
         {
+            // Disposed at the end of every attempt: committed below on success, otherwise rolled back - either way released.
+            await using var held = locks is null ? null : await db.BeginGenerationLockAsync(locks, cancellationToken);
             await prepare(cancellationToken);
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
+                if (held is not null)
+                {
+                    await held.CommitAsync(cancellationToken);
+                }
+
                 return;
             }
             catch (DbUpdateConcurrencyException)

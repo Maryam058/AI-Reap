@@ -24,8 +24,18 @@ public class SuggestedRequirementPayload
     public static readonly IReadOnlyList<string> GapTypes =
     [
         "missing_capability", "nfr_gap", "missing_acceptance", "incomplete", "untestable", "ambiguous", "conflicting", "objective_implied",
-        "derived", "assumption"
+        "derived", "assumption", ProposedInSource
     ];
+
+    // "Proposed in the SRS (not built)": an item the source itself lists as proposed and not yet built (an SRS
+    // "Needed for production" column). Not an AI suggestion: its words are the source's (OriginalText,
+    // OriginalPassage), it is set only by the server (extraction, RequirementExtraction.IsProposed, or a data
+    // correction that moved a wrongly extracted FR/NFR - MovedFrom), and it is counted and shown apart from AI
+    // suggestions. Accepting it still creates a separate FR/NFR in Draft, as for any suggestion.
+    public const string ProposedInSource = "proposed_in_source";
+    public const string SrsProposedProvenance = "srs_proposed";
+
+    public bool IsProposedInSource => string.Equals(GapType, ProposedInSource, StringComparison.OrdinalIgnoreCase);
 
     public string RequirementType { get; set; } = Functional;
 
@@ -80,6 +90,31 @@ public class SuggestedRequirementPayload
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTime? DecidedAt { get; set; }
 
+    // ---- proposed in the source (GapType proposed_in_source); null on AI suggestions ----
+
+    // "srs_proposed" for an item the source proposes.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Provenance { get; set; }
+
+    // The source's own words for it, and where they are (line range, section heading), as for an extracted FR/NFR.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OriginalText { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SourceReferencePayload? OriginalPassage { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceSection { get; set; }
+
+    // What the source says exists today, when it states it next to the proposal ("Today" column).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CurrentState { get; set; }
+
+    // Set when a data correction moved an artifact that had been extracted as an FR/NFR: what it was. Its earlier
+    // versions stay in its history.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MovedFromPayload? MovedFrom { get; set; }
+
     // The FR/NFR created when it was accepted.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? AcceptedArtifactId { get; set; }
@@ -100,4 +135,12 @@ public class SuggestionOverlapPayload
     // How it was matched: "wording" (shared content words) or "meaning" (embedding cosine).
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Basis { get; set; }
+}
+
+// What a proposed item was before a data correction moved it: its code, artifact type and version at the time.
+public class MovedFromPayload
+{
+    public string Code { get; set; } = string.Empty;
+    public string ArtifactType { get; set; } = string.Empty;
+    public int Version { get; set; }
 }

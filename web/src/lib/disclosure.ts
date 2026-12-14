@@ -28,5 +28,7 @@ export function useDisclosure(defaultOpen: boolean, reveal?: DisclosureRequest |
   const latest = latestRequest(local, bulk, reveal);
   const open = latest ? latest.open : defaultOpen;
   const toggle = () => setLocal({ stamp: nextStamp(), open: !open });
-  return { open, toggle };
+  /** Closes it as if clicked (e.g. once a decision is recorded); later requests still win. */
+  const close = () => setLocal({ stamp: nextStamp(), open: false });
+  return { open, toggle, close };
 }

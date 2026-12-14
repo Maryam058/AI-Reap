@@ -130,7 +130,13 @@ public class SuggestedRequirementService : ISuggestedRequirementService
             : functional ? ArtifactType.FunctionalRequirement : ArtifactType.NonFunctionalRequirement;
         var verified = payload.Evidence.Where(RequirementEvidence.IsVerified).ToList();
         var origin = payload.RequirementOrigin?.Trim().ToLowerInvariant() is "assumed" ? "assumed" : "derived";
-        var note = Truncate(string.IsNullOrWhiteSpace(payload.Reason) ? $"Accepted AI suggestion {suggestion.Code}." : payload.Reason.Trim(), RequirementOriginEdit.MaxDerivationNoteLength);
+        // An item the SRS proposes (not built) is not an AI suggestion: its note says where the source proposes it,
+        // and the requirement keeps the source's words and passage.
+        var proposed = payload.IsProposedInSource;
+        var note = Truncate(
+            proposed ? $"Proposed in the SRS{(string.IsNullOrWhiteSpace(payload.SourceSection) ? string.Empty : $" ({payload.SourceSection.Trim()})")} and not built; accepted from {suggestion.Code}."
+            : string.IsNullOrWhiteSpace(payload.Reason) ? $"Accepted AI suggestion {suggestion.Code}." : payload.Reason.Trim(),
+            RequirementOriginEdit.MaxDerivationNoteLength);
 
         Artifact requirement = null!;
         await ArtifactPersistence.SaveAsync(_db, async ct =>
@@ -176,7 +182,10 @@ public class SuggestedRequirementService : ISuggestedRequirementService
                     EvidenceCheck = RequirementEvidence.CheckVersion,
                     Provenance = RequirementProvenanceFields.AcceptedSuggestion,
                     SuggestedFromId = suggestion.Id,
-                    SuggestedFromCode = suggestion.Code
+                    SuggestedFromCode = suggestion.Code,
+                    SourceSection = proposed ? payload.SourceSection : null,
+                    OriginalText = proposed ? payload.OriginalText : null,
+                    OriginalPassage = proposed ? payload.OriginalPassage : null
                 };
                 dataJson = JsonSerializer.Serialize(fr);
                 fingerprint = ArtifactFingerprints.ForFunctional(fr.Actor, suggestion.Title, fr.Preconditions, fr.Inputs, fr.Processing, fr.ExpectedResult);
@@ -201,7 +210,10 @@ public class SuggestedRequirementService : ISuggestedRequirementService
                     EvidenceCheck = RequirementEvidence.CheckVersion,
                     Provenance = RequirementProvenanceFields.AcceptedSuggestion,
                     SuggestedFromId = suggestion.Id,
-                    SuggestedFromCode = suggestion.Code
+                    SuggestedFromCode = suggestion.Code,
+                    SourceSection = proposed ? payload.SourceSection : null,
+                    OriginalText = proposed ? payload.OriginalText : null,
+                    OriginalPassage = proposed ? payload.OriginalPassage : null
                 };
                 dataJson = JsonSerializer.Serialize(nfr);
                 fingerprint = ArtifactFingerprints.ForNonFunctional(nfr.Category, suggestion.Title, nfr.Description, nfr.TargetValue);
@@ -236,7 +248,7 @@ public class SuggestedRequirementService : ISuggestedRequirementService
                 Status = requirement.Status,
                 ChangedByUserId = _currentUser.UserId,
                 ChangedAt = now,
-                Reason = $"Accepted AI-suggested requirement {suggestion.Code}",
+                Reason = proposed ? $"Accepted SRS-proposed requirement {suggestion.Code}" : $"Accepted AI-suggested requirement {suggestion.Code}",
                 Origin = ArtifactOrigin.Ai
             });
 
@@ -331,7 +343,7 @@ public class SuggestedRequirementService : ISuggestedRequirementService
     // The decision is a new version of the suggestion (its history shows it) and a review record.
     private void Decide(Artifact suggestion, SuggestedRequirementPayload payload, ArtifactStatus status, string reason, string? comment, DateTime now)
     {
-        suggestion.DataJson = JsonSerializer.Serialize(payload);
+        suggestion.DataJson = WithDecision(suggestion.DataJson, payload);
         suggestion.Status = status;
         suggestion.CurrentVersion++;
         suggestion.UpdatedAt = now;
@@ -368,6 +380,23 @@ public class SuggestedRequirementService : ISuggestedRequirementService
             ReviewedAt = now,
             VersionNumber = suggestion.CurrentVersion
         });
+    }
+
+    // The payload as decided, over the stored JSON: every field the payload class knows is written from it, and any
+    // other stored field (one this version of the class does not have) is kept as it was - a decision never drops
+    // part of a suggestion's record (source words, passage, history of a moved item).
+    public static string WithDecision(string storedJson, SuggestedRequirementPayload payload)
+    {
+        var written = JsonSerializer.SerializeToNode(payload)!.AsObject();
+        if (JsonNode.Parse(string.IsNullOrWhiteSpace(storedJson) ? "{}" : storedJson) is JsonObject stored)
+        {
+            foreach (var (key, value) in stored)
+            {
+                if (!written.Any(kv => kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase))) written[key] = value?.DeepClone();
+            }
+        }
+
+        return written.ToJsonString();
     }
 
     // §27 — the human decision recorded against the AI execution that produced the suggestion.

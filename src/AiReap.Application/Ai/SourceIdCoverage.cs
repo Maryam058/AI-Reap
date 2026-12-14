@@ -59,7 +59,8 @@ public sealed partial record SourceIdCoverage(
     // The source's IDs, in order of first appearance: those defined somewhere, and those only mentioned.
     public static (IReadOnlyList<string> Defined, IReadOnlyList<string> MentionedOnly) Classify(string? sourceText)
     {
-        var text = sourceText ?? string.Empty;
+        // An ID a line wrap split ("GUI-" / "MP-10") is read whole (SrsIdExtractor.JoinWrappedIds).
+        var text = SrsIdExtractor.JoinWrappedIds(sourceText);
         var all = SrsIdExtractor.Extract(text);
         if (all.Count == 0)
         {
@@ -81,9 +82,13 @@ public sealed partial record SourceIdCoverage(
     }
 
     // requirements: each saved FR/NFR's sourceIds and whether it is Rejected.
+    // An ID the source itself says is not a criterion (SourceRequirementInventory.NotCriterionIds: a numbering note in a
+    // criteria table) is not expected to be covered: it is left out of Defined / Uncovered and listed in NotCriteria.
     public static SourceIdCoverage Compute(string? sourceText, IEnumerable<(IEnumerable<string> SourceIds, bool Rejected)> requirements)
     {
-        var (defined, mentionedOnly) = Classify(sourceText);
+        var (allDefined, mentionedOnly) = Classify(sourceText);
+        var notCriteria = allDefined.Count == 0 ? [] : SourceRequirementInventory.Build(sourceText).NotCriterionIds;
+        var defined = allDefined.Where(id => !notCriteria.Contains(id, StringComparer.OrdinalIgnoreCase)).ToList();
         var cited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var citedByRejected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (sourceIds, rejected) in requirements)
@@ -103,14 +108,20 @@ public sealed partial record SourceIdCoverage(
         var covered = defined.Where(id => cited.Contains(id) || tracedIds.Contains(id)).ToList();
         var uncovered = defined.Where(id => !cited.Contains(id) && !tracedIds.Contains(id)).ToList();
         var status = defined.Count == 0 ? NotApplicable : uncovered.Count == 0 ? Complete : Incomplete;
-        return new SourceIdCoverage(status, defined.Count, covered, uncovered, uncovered.Where(citedByRejected.Contains).ToList(), mentionedOnly, coveredByTrace);
+        return new SourceIdCoverage(status, defined.Count, covered, uncovered, uncovered.Where(citedByRejected.Contains).ToList(), mentionedOnly, coveredByTrace)
+        {
+            NotCriteria = notCriteria
+        };
     }
+
+    // Defined IDs the source says are not criteria; never covered, uncovered or counted in DefinedCount.
+    public IReadOnlyList<string> NotCriteria { get; init; } = [];
 
     // The traceability rows of the source (see the header comment): row ID -> the defined IDs it
     // traces to, in the order written. Rows that fail a rule are absent.
     public static IReadOnlyDictionary<string, IReadOnlyList<string>> Traces(string? sourceText, IReadOnlyCollection<string>? definedIds = null)
     {
-        var text = (sourceText ?? string.Empty).Replace("\r\n", "\n");
+        var text = SrsIdExtractor.JoinWrappedIds(sourceText);
         var defined = (definedIds ?? Classify(text).Defined).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var traces = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
         if (defined.Count == 0)
@@ -238,7 +249,9 @@ public sealed partial record SourceIdCoverage(
 
     // Nothing but IDs and list or range separators: "VS-10–VS-13", "VS-30, VS-13", "| FR-001 |", and the
     // same-family shorthand of a Covers cell ("GUI-SH-01–03", "GUI-VS-01–03, 14").
-    private static bool IsIdsOnly(string line) => SrsIdExtractor.IsIdOnlyLine(line);
+    // Also when the line ends with the first half of an ID a wrap split that could not be joined ("GUI-VS-01–03, 14, GUI-"):
+    // still the wrapped cell, never a new row of its first ID.
+    private static bool IsIdsOnly(string line) => SrsIdExtractor.IsIdOnlyLineAllowingWrap(line);
 
     // A table header with a trace column: the column name is a whole "|" cell or ends the line
     // ("# Scenario Expected result Covers", "| ID | Verifies | Notes |"), so prose such as "this

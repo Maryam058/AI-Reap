@@ -33,30 +33,28 @@ const KIND_OF_FILTER: Record<Exclude<ChangeFilter, 'changes' | 'decide'>, Requir
   unchanged: REQUIREMENT_CHANGE_KIND.Unchanged,
 };
 
-/** "All changes" is everything a person needs to look at: every classification except Unchanged. */
+/**
+ * "All changes" is everything a person needs to look at: every classification except Unchanged, decided or not.
+ * New, Modified, Uncertain and Removed show only what still waits for a decision, so a decided change leaves them.
+ * Unchanged lists every unchanged item (most need no decision).
+ */
 export function filterChanges(changes: SrsChange[], filter: ChangeFilter): SrsChange[] {
   if (filter === 'decide') return changes.filter(waitingForDecision);
   if (filter === 'changes') return changes.filter((c) => c.kind !== REQUIREMENT_CHANGE_KIND.Unchanged);
-  return changes.filter((c) => c.kind === KIND_OF_FILTER[filter]);
+  if (filter === 'unchanged') return changes.filter((c) => c.kind === REQUIREMENT_CHANGE_KIND.Unchanged);
+  return changes.filter((c) => c.kind === KIND_OF_FILTER[filter] && waitingForDecision(c));
 }
 
+/** The count on each filter: what that filter lists. All changes and Unchanged come from the server summary. */
 export function filterCount(comparison: Pick<SrsComparison, 'summary' | 'changes'>, filter: ChangeFilter): number {
   const s = comparison.summary;
   switch (filter) {
-    case 'decide':
-      return comparison.changes.filter(waitingForDecision).length;
     case 'changes':
       return s.new + s.modified + s.uncertain + s.removed;
-    case 'new':
-      return s.new;
-    case 'modified':
-      return s.modified;
-    case 'uncertain':
-      return s.uncertain;
-    case 'removed':
-      return s.removed;
-    default:
+    case 'unchanged':
       return s.unchanged;
+    default:
+      return filterChanges(comparison.changes, filter).length;
   }
 }
 

@@ -1,9 +1,13 @@
+using System.Data.Common;
+using AiReap.Application.Artifacts;
+using AiReap.Application.Common;
 using AiReap.Application.Persistence;
 using AiReap.Application.RequirementSources;
 using AiReap.Domain.Entities;
 using AiReap.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace AiReap.Infrastructure.Persistence;
 
@@ -45,6 +49,60 @@ public class AiReapDbContext : IdentityDbContext<ApplicationUser>, IAiReapDbCont
     // [RowVersion] = @rv: no content, status or UpdatedAt change, but a real UPDATE, so the token
     // check runs and SQL Server moves RowVersion on. An artifact already being updated is marked the
     // same way (harmless); a new or deleted one needs nothing (its INSERT/DELETE is the write).
+    // Generation lock - see IAiReapDbContext and GenerationLocks. sp_getapplock with a Transaction owner: SQL Server
+    // releases it when the transaction commits or rolls back (and when the connection drops), so it can never be left
+    // held. Inside a transaction the caller already opened, that transaction owns it and nothing new is begun. Not on a
+    // non-relational provider (none is configured; kept so the context still works on one).
+    private const string GenerationLockTimeoutMarker = "AIREAP_GENERATION_LOCK_TIMEOUT";
+
+    public async Task<IGenerationSaveLock?> BeginGenerationLockAsync(IReadOnlyList<string> resources, CancellationToken cancellationToken = default)
+    {
+        if (!Database.IsRelational() || resources.Count == 0)
+        {
+            return null;
+        }
+
+        var transaction = Database.CurrentTransaction is null ? await Database.BeginTransactionAsync(cancellationToken) : null;
+        try
+        {
+            // One at a time, in the caller's order. A timeout, or SQL Server choosing this request as a deadlock
+            // victim (-3), raises the marker; the transaction is then rolled back, releasing the locks already taken.
+            foreach (var resource in resources)
+            {
+                await Database.ExecuteSqlRawAsync(
+                    "DECLARE @result int; " +
+                    "EXEC @result = sp_getapplock @Resource = {0}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = {1}; " +
+                    $"IF @result < 0 THROW 51000, '{GenerationLockTimeoutMarker}', 1;",
+                    [resource, (int)GenerationLocks.WaitTimeout.TotalMilliseconds],
+                    cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (transaction is not null)
+            {
+                await transaction.DisposeAsync();
+            }
+
+            if (ex is DbException && ex.Message.Contains(GenerationLockTimeoutMarker, StringComparison.Ordinal))
+            {
+                throw new ConflictException(GenerationLocks.BusyMessage);
+            }
+
+            throw;
+        }
+
+        return new GenerationSaveLock(transaction);
+    }
+
+    private sealed class GenerationSaveLock(IDbContextTransaction? owned) : IGenerationSaveLock
+    {
+        public Task CommitAsync(CancellationToken cancellationToken = default) =>
+            owned?.CommitAsync(cancellationToken) ?? Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => owned?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
+
     public void MarkArtifactForConcurrencyCheck(Artifact artifact)
     {
         var entry = Entry(artifact);

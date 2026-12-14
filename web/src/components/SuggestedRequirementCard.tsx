@@ -6,7 +6,7 @@ import { ARTIFACT_PRIORITY_LABELS, ARTIFACT_STATUS, type ArtifactSummary, type S
 import { useDisclosure } from '../lib/disclosure';
 import { apiErrorText } from '../lib/errors';
 import { quoteLabel } from '../lib/evidence';
-import { AI_GENERATED_LABEL, coverageLine, gapLabel } from '../lib/suggestions';
+import { AI_GENERATED_LABEL, PROPOSED_LABEL, coverageLine, gapLabel } from '../lib/suggestions';
 
 // The server's NFR categories (AiVocabulary.NfrCategories).
 export const NFR_CATEGORIES = ['Performance', 'Security', 'Availability', 'Scalability', 'Usability', 'Maintainability', 'Compliance', 'Observability'];
@@ -51,6 +51,8 @@ export function SuggestedRequirementCard({ suggestion, canDecide, token, onChang
   // A non-functional suggestion is accepted under a category chosen here (prefilled with its own).
   const [category, setCategory] = useState(data.category ?? '');
   const covered = pending && (data.coveredBy?.length ?? 0) > 0;
+  // An item the SRS itself proposes (not built): the source's words, never an AI recommendation.
+  const proposed = data.gapType === 'proposed_in_source';
   const firstCover = data.coveredBy?.[0];
 
   const verified = (data.evidence ?? []).filter((q) => q.status === 'verified');
@@ -126,9 +128,13 @@ export function SuggestedRequirementCard({ suggestion, canDecide, token, onChang
           title
         )}
         <span className="artifact-badges">
-          <span className="ai-badge suggestion-badge">
-            <IconSparkles width={12} height={12} aria-hidden="true" /> {AI_GENERATED_LABEL}
-          </span>
+          {proposed ? (
+            <span className="status-pill tone-neutral proposed-badge">{PROPOSED_LABEL}</span>
+          ) : (
+            <span className="ai-badge suggestion-badge">
+              <IconSparkles width={12} height={12} aria-hidden="true" /> {AI_GENERATED_LABEL}
+            </span>
+          )}
           <span className="status-pill tone-neutral">
             {data.requirementType === 'AcceptanceCriterion' ? 'Acceptance criterion' : functional ? 'Functional' : 'Non-functional'}
           </span>
@@ -137,7 +143,7 @@ export function SuggestedRequirementCard({ suggestion, canDecide, token, onChang
         </span>
       </div>
 
-      {!expanded && <p className="artifact-preview">{gapLabel(data.gapType)} · {data.reason}</p>}
+      {!expanded && <p className="artifact-preview">{proposed ? `${PROPOSED_LABEL} · ${data.originalText ?? data.reason}` : `${gapLabel(data.gapType)} · ${data.reason}`}</p>}
 
       <div className="artifact-content" hidden={!expanded}>
         <div className="artifact-body">
@@ -146,6 +152,11 @@ export function SuggestedRequirementCard({ suggestion, canDecide, token, onChang
               {coverageLine(data)} It is shown so you can check; it is not added to the requirements. Dismiss it, or accept it anyway if it adds
               something the existing requirement does not say.
             </p>
+          ) : pending && proposed ? (
+            <p className="suggestion-note">
+              The SRS lists this as proposed and not built. It is not one of the SRS&rsquo;s stated requirements and not an AI suggestion; it becomes a
+              requirement only if you accept it.
+            </p>
           ) : pending ? (
             <p className="suggestion-note">AI recommendation — not stated in the source. It becomes a requirement only if you accept it.</p>
           ) : suggestion.status === ARTIFACT_STATUS.Approved ? (
@@ -153,8 +164,19 @@ export function SuggestedRequirementCard({ suggestion, canDecide, token, onChang
               Accepted{data.acceptedArtifactCode ? ` — added as draft requirement ${data.acceptedArtifactCode}` : ''}, which is reviewed and approved like any other.
             </p>
           ) : null}
-          <Row label="Gap" value={gapLabel(data.gapType)} />
-          <Row label="Why" value={data.reason} />
+          {proposed ? (
+            <>
+              <Row label="In the SRS" value={data.originalText} />
+              <Row label="Section" value={data.sourceSection ?? data.originalPassage?.heading ?? null} />
+              <Row label="Today" value={data.currentState} />
+              {data.movedFrom && <Row label="Previously" value={`${data.movedFrom.code} (v${data.movedFrom.version}), moved by a data correction`} />}
+            </>
+          ) : (
+            <>
+              <Row label="Gap" value={gapLabel(data.gapType)} />
+              <Row label="Why" value={data.reason} />
+            </>
+          )}
           <Row label="Suggested" value={data.description} />
           {functional ? (
             <>

@@ -118,6 +118,9 @@ describe('approve/reject feedback on the card', () => {
     expect(button('DE-001', 'Approve')).toBeNull();
     expect(pill('DE-002').textContent).toBe('AI Generated');
     expect(within(card('DE-001')).queryByRole('alert')).toBeNull();
+    // The decision is made: the card closes, its outcome still shown under the header.
+    expect(card('DE-001').classList.contains('is-collapsed')).toBe(true);
+    expect((card('DE-001').querySelector('.artifact-content') as HTMLElement).hidden).toBe(true);
   });
 
   test('a rejection with a reason shows success and the Rejected status', async () => {
