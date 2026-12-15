@@ -1,0 +1,21 @@
+{
+  "name": "e2e-tests",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test:login:mocked": "playwright test tests/login/login.mocked.spec.ts --project=chromium",
+    "test:register:mocked": "playwright test tests/register/register.mocked.spec.ts --project=chromium",
+    "test:session:mocked": "playwright test tests/session/session.mocked.spec.ts --project=chromium --workers=1",
+    "test:project:mocked": "playwright test tests/project/nurseRoute.mocked.spec.ts --project=chromium --workers=1",
+    "test:nursevisit:mocked": "playwright test tests/project/nurseVisit.mocked.spec.ts --project=chromium --workers=1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12"
+  }
+}
