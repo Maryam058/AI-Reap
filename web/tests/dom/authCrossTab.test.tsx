@@ -51,6 +51,32 @@ describe('auth across tabs', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ['roles missing', JSON.stringify({ token: 't-x', userId: 'x', email: 'x@aireap.com', displayName: 'x' })],
+    ['roles not an array', JSON.stringify({ token: 't-x', userId: 'x', email: 'x@aireap.com', displayName: 'x', roles: 'Reviewer' })],
+    ['displayName a number', JSON.stringify({ token: 't-x', userId: 'x', email: 'x@aireap.com', displayName: 5, roles: ['Reviewer'] })],
+    ['invalid JSON', '{not json'],
+  ])('another tab writing a malformed session (%s) signs this tab out and clears it', (_label, raw) => {
+    localStorage.setItem(KEY, session('ba', 'maryam@aireap.com'));
+    render(<AuthProvider><Who /></AuthProvider>);
+
+    otherTabWrites(raw);
+    expect(screen.getByTestId('who').textContent).toBe('signed out');
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  test('a tab with its own valid session keeps it when another tab writes a malformed one', () => {
+    sessionStorage.setItem(KEY, session('ba', 'maryam@aireap.com'));
+    render(<AuthProvider><Who /></AuthProvider>);
+
+    otherTabWrites(JSON.stringify({ token: 't-x', userId: 'x', email: 'x@aireap.com', displayName: 'x', roles: null }));
+    expect(screen.getByTestId('who').textContent).toBe('maryam@aireap.com');
+    expect(sessionStorage.getItem(KEY)).not.toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   test('a tab with its own session keeps it when another tab signs in', () => {
     sessionStorage.setItem(KEY, session('ba', 'maryam@aireap.com'));
     render(<AuthProvider><Who /></AuthProvider>);
