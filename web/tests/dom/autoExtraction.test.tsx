@@ -25,6 +25,8 @@ vi.mock('../../src/api/requirementSources', () => ({ requirementSourcesApi: fall
 vi.mock('../../src/api/artifacts', () => ({ artifactsApi: fallback(artifacts) }));
 vi.mock('../../src/api/traceability', () => ({ traceabilityApi: fallback({}) }));
 vi.mock('../../src/api/aiRuns', () => ({ aiRunsApi: fallback({}) }));
+vi.mock('../../src/api/projects', () => ({ projectsApi: fallback({ getMembers: () => Promise.resolve([]) }) }));
+vi.mock('../../src/api/workRecords', () => ({ workRecordsApi: fallback({ list: () => Promise.resolve([]) }) }));
 vi.mock('../../src/auth/AuthContext', () => ({
   useAuth: () => ({ token: 't', userId: 'u', hasRole: (r: string) => r === 'BusinessAnalyst' }),
 }));
