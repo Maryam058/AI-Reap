@@ -2,9 +2,16 @@ import type { Page } from '@playwright/test';
 import { test, expect, API_ORIGIN, REGISTER_PATH } from '../support/apiGuard';
 
 /**
- * Phase 2: mocked registration tests. No account is ever created: POST /api/auth/register is
- * answered by the guard from a mock (see ../support/apiGuard.ts) and never reaches the backend.
- * All values below are fixed placeholders.
+ * Mocked registration tests that have NO real equivalent yet. R1-R9 (client-side validation, which sends
+ * no sign-up) now run for real in tests/real/register.real.spec.ts (npm run test:real).
+ *
+ * Kept here, because each needs a real POST /api/auth/register:
+ *  - R10 password-rule 400, R11 duplicate-email 400, R13 pending state: the request would reach the shared
+ *    AIReapDb. Identity rejects these before inserting a user, but they need explicit approval first.
+ *  - R12 network failure: cannot be produced for real without stopping the API.
+ *  - R14 successful sign-up: creates a user, so it needs an isolated test database.
+ * No account is ever created: POST /api/auth/register is answered by the guard from a mock (see
+ * ../support/apiGuard.ts) and never reaches the backend. All values below are fixed placeholders.
  */
 
 // Password entry happens in these tests: never record traces, videos or screenshots.
@@ -70,144 +77,7 @@ async function readStoredSession(page: Page) {
   );
 }
 
-test.describe('Registration page (mocked API)', () => {
-  test('R1. shows heading, four fields, password hint, role note and submit button', async ({ page }) => {
-    await openRegister(page);
-    const f = registerForm(page);
-    await expect(f.fullName).toBeVisible();
-    await expect(f.email).toHaveAttribute('type', 'email');
-    await expect(f.password).toHaveAttribute('type', 'password');
-    await expect(f.confirm).toHaveAttribute('type', 'password');
-    await expect(page.getByText('At least 8 characters.')).toBeVisible();
-    await expect(page.getByText(/New accounts have no access until an administrator assigns you a role/)).toBeVisible();
-    await expect(f.submit).toBeEnabled();
-    await expect(f.signInLink).toBeVisible();
-  });
-
-  test('R2. empty submit shows all four required errors and sends no request', async ({ page, apiGuard }) => {
-    await openRegister(page);
-    const f = registerForm(page);
-    await f.submit.click();
-    await expect(page.getByText('Full name is required.')).toBeVisible();
-    await expect(page.getByText('Work email is required.')).toBeVisible();
-    await expect(page.getByText('Password is required.')).toBeVisible();
-    await expect(page.getByText('Confirm your password.')).toBeVisible();
-    for (const input of [f.fullName, f.email, f.password, f.confirm]) {
-      await expect(input).toHaveAttribute('aria-invalid', 'true');
-    }
-    // The hint gives way to the error.
-    await expect(page.getByText('At least 8 characters.')).toHaveCount(0);
-    expect(apiGuard.registerRequests()).toBe(0);
-    await expect(page).toHaveURL(/\/register$/);
-  });
-
-  test('R3. whitespace-only full name counts as empty', async ({ page, apiGuard }) => {
-    await openRegister(page);
-    await fillValidForm(page);
-    await registerForm(page).fullName.fill('   ');
-    await registerForm(page).submit.click();
-    await expect(page.getByText('Full name is required.')).toBeVisible();
-    expect(apiGuard.registerRequests()).toBe(0);
-  });
-
-  test('R4. invalid email formats are rejected', async ({ page, apiGuard }) => {
-    await openRegister(page);
-    const f = registerForm(page);
-    await fillValidForm(page);
-    for (const bad of ['not-an-email', 'user@nodot', 'user @example.com', '@example.com']) {
-      await f.email.fill(bad);
-      await f.submit.click();
-      await expect(page.getByText('Enter a valid email address.'), `email "${bad}"`).toBeVisible();
-    }
-    expect(apiGuard.registerRequests()).toBe(0);
-  });
-
-  test('R5. password shorter than 8 characters is rejected; exactly 8 passes the length check', async ({ page, apiGuard }) => {
-    await openRegister(page);
-    const f = registerForm(page);
-    await fillValidForm(page);
-
-    await f.password.fill('Abc12!x');
-    await f.confirm.fill('Abc12!x');
-    await f.submit.click();
-    await expect(page.getByText('Use at least 8 characters.')).toBeVisible();
-    await expect(page.getByText('At least 8 characters.', { exact: true })).toHaveCount(0);
-    expect(apiGuard.registerRequests()).toBe(0);
-
-    // Boundary: exactly 8 characters passes client validation, so the form submits (to a mock).
-    apiGuard.setRegisterResponse({ status: 400, body: ['Mock rejection.'] });
-    await f.password.fill('Abc12!xy');
-    await f.confirm.fill('Abc12!xy');
-    await f.submit.click();
-    await expect(f.serverError).toContainText('Mock rejection.');
-    await expect(page.getByText('Use at least 8 characters.')).toHaveCount(0);
-    expect(apiGuard.registerRequests()).toBe(1);
-  });
-
-  test('R6. mismatched confirmation shows "Passwords do not match." and sends no request', async ({ page, apiGuard }) => {
-    await openRegister(page);
-    const f = registerForm(page);
-    await fillValidForm(page);
-    await f.confirm.fill(`${MOCK_PASSWORD}-different`);
-    await f.submit.click();
-    await expect(page.getByText('Passwords do not match.')).toBeVisible();
-    await expect(f.confirm).toHaveAttribute('aria-invalid', 'true');
-    await expect(f.password).not.toHaveAttribute('aria-invalid', 'true');
-    expect(apiGuard.registerRequests()).toBe(0);
-  });
-
-  test('R7. typing in a field clears only that field error', async ({ page }) => {
-    await openRegister(page);
-    const f = registerForm(page);
-    await f.submit.click();
-    const steps: [typeof f.fullName, string][] = [
-      [f.fullName, 'Full name is required.'],
-      [f.email, 'Work email is required.'],
-      [f.password, 'Password is required.'],
-      [f.confirm, 'Confirm your password.'],
-    ];
-    for (let i = 0; i < steps.length; i++) {
-      const [input, message] = steps[i];
-      await input.fill('a');
-      await expect(page.getByText(message)).toHaveCount(0);
-      for (const [, later] of steps.slice(i + 1)) {
-        await expect(page.getByText(later)).toBeVisible();
-      }
-    }
-  });
-
-  test('R8. show/hide toggles each password field independently', async ({ page }) => {
-    await openRegister(page);
-    const f = registerForm(page);
-    await f.password.fill(MOCK_PASSWORD);
-    await f.confirm.fill(MOCK_PASSWORD);
-
-    await expect(f.passwordToggle).toHaveAccessibleName('Show password');
-    await f.passwordToggle.click();
-    await expect(f.password).toHaveAttribute('type', 'text');
-    await expect(f.confirm).toHaveAttribute('type', 'password');
-    await expect(f.passwordToggle).toHaveAccessibleName('Hide password');
-
-    await f.confirmToggle.click();
-    await expect(f.confirm).toHaveAttribute('type', 'text');
-
-    await f.passwordToggle.click();
-    await f.confirmToggle.click();
-    await expect(f.password).toHaveAttribute('type', 'password');
-    await expect(f.confirm).toHaveAttribute('type', 'password');
-  });
-
-  test('R9. "Sign in" goes to /login and "Sign up" comes back to /register', async ({ page }) => {
-    await openRegister(page);
-    await registerForm(page).signInLink.click();
-    await expect(page).toHaveURL(/\/login$/);
-    await expect(page.getByRole('heading', { name: 'Sign in to your account' })).toBeVisible();
-
-    await page.getByRole('link', { name: 'Sign up' }).click();
-    await expect(page).toHaveURL(/\/register$/);
-    await expect(registerForm(page).heading).toBeVisible();
-  });
-
+test.describe('Registration page (mocked API): no real equivalent yet', () => {
   test('R10. Identity password-rule rejection (400) is shown and nothing is stored', async ({ page, apiGuard }, testInfo) => {
     // The frontend only checks length; the API's Identity defaults also need upper, lower, digit and symbol.
     const messages = [

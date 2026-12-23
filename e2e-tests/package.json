@@ -8,7 +8,9 @@
     "test:register:mocked": "playwright test tests/register/register.mocked.spec.ts --project=chromium",
     "test:session:mocked": "playwright test tests/session/session.mocked.spec.ts --project=chromium --workers=1",
     "test:project:mocked": "playwright test tests/project/nurseRoute.mocked.spec.ts --project=chromium --workers=1",
-    "test:nursevisit:mocked": "playwright test tests/project/nurseVisit.mocked.spec.ts --project=chromium --workers=1"
+    "test:nursevisit:mocked": "playwright test tests/project/nurseVisit.mocked.spec.ts --project=chromium --workers=1",
+    "test:real": "playwright test --config=playwright.real.config.ts",
+    "test:real:auth": "playwright test --config=playwright.real.config.ts tests/real/login.real.spec.ts tests/real/register.real.spec.ts tests/real/session.real.spec.ts"
   },
   "keywords": [],
   "author": "",

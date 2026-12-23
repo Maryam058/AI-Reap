@@ -6,3 +6,9 @@ node_modules/
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+
+# Real E2E: credentials and outputs
+.env
+.env.*
+/test-results-real/
+/playwright-report-real/
