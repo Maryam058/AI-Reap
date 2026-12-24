@@ -13,7 +13,7 @@ import { defineConfig, devices } from '@playwright/test';
  * Credentials come from E2E_EMAIL and E2E_PASSWORD: from the environment, or from a gitignored
  * e2e-tests/.env file if one exists. They are never logged; traces, video and screenshots stay off.
  *
- * Run: npm run test:real   (the mocked suites keep using playwright.config.ts)
+ * Run: npm run test:real
  */
 try {
   process.loadEnvFile('.env');

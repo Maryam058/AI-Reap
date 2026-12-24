@@ -12,7 +12,7 @@ import {
 } from '../support/realAuth';
 
 /**
- * REAL login tests (replace login.mocked.spec.ts cases 1-8, 10 and 11). The running frontend and the real
+ * REAL login tests (login cases 1-8, 10 and 11). The running frontend and the real
  * API answer every request; nothing is mocked.
  *
  * Database safety: a login only reads AspNetUsers (successful or not) and never writes: the API uses
@@ -21,7 +21,7 @@ import {
  * E2E account is never throttled. Any request other than GETs and the allowed login POSTs stops the test
  * (realGuard).
  *
- * Not converted (still in login.mocked.spec.ts): case 9, a 403 for a deactivated account. The only real way
+ * Not covered (no test exists for this case at present): case 9, a 403 for a deactivated account. The only real way
  * to get one is an account deactivated by an administrator, which needs a database write.
  */
 

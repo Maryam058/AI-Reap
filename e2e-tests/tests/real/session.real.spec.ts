@@ -14,7 +14,7 @@ import {
 } from '../support/realAuth';
 
 /**
- * REAL session and protected-route tests (replace most of session.mocked.spec.ts). Real login with the
+ * REAL session and protected-route tests. Real login with the
  * E2E account (Reviewer only), the real API's real answers (200 with the real token, 401 for a bad or
  * expired one), real navigation. Read-only: only GETs and the login POST reach the API (realGuard), and
  * sign-out is client-side only (AuthContext.logout sends no request).
@@ -22,7 +22,7 @@ import {
  * S7/S8 seed malformed values into browser storage on purpose: that IS the input under test (how the app
  * treats a corrupted saved session). They need no backend and send no request; the real API stays reachable.
  *
- * Not converted (still in session.mocked.spec.ts):
+ * Not covered (no test exists for these cases at present):
  *  - S8b "Waiting for a role": needs a real account with no role, i.e. a new registration.
  *  - S9b a 403 does not sign out: no GET the UI makes returns a real 403 to the E2E account.
  *  - S10b a different user signs in in another tab: needs a second real account.

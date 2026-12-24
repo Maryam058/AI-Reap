@@ -3,12 +3,12 @@ import { test, expect } from '../support/realGuard';
 import { unexpectedApiWrites } from '../support/realAuth';
 
 /**
- * REAL registration-page tests (replace register.mocked.spec.ts R1-R9) against the running frontend.
+ * REAL registration-page tests (R1-R9) against the running frontend.
  * No account is ever created: POST /api/auth/register never reaches the API. The guard treats one as an
  * unexpected write and stops the test, except in R5, where holdBackRegister() aborts it in the browser to
  * prove that a valid form is submitted.
  *
- * Not converted (still in register.mocked.spec.ts), because each one sends a real registration:
+ * Not covered (no test exists for these cases at present), because each one sends a real registration:
  *  - R10 password-rule 400, R11 duplicate-email 400, R13 pending state: the request reaches the shared
  *    AIReapDb. Identity rejects these before inserting, but they need explicit approval first.
  *  - R12 network failure: a dropped connection cannot be produced for real without stopping the API.
