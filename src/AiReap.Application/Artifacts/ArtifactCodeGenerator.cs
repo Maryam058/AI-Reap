@@ -21,7 +21,9 @@ public static class ArtifactCodeGenerator
         [ArtifactType.DataEntity] = "DE",
         [ArtifactType.ImplementationTask] = "TASK",
         [ArtifactType.TestCase] = "TC",
-        [ArtifactType.BusinessObjective] = "BO"
+        [ArtifactType.BusinessObjective] = "BO",
+        [ArtifactType.SuggestedRequirement] = "SUG",
+        [ArtifactType.RequirementAcceptanceCriterion] = "RAC"
     };
 
     public static async Task<List<string>> ReserveCodesAsync(

@@ -1,0 +1,445 @@
+Nurse Route Management — Software
+Requirements Specification
+Dec 8, 2026
+1. Introduction
+This document (v2.0) specifies Nurse Route Management as currently built, including the
+office web application and the nurse and patient phone and tablet modules. It replaces
+draft v1.0 of November 19, 2026, which listed patient-facing features as out of scope.
+1.1 Scope
+The system plans, assigns and routes home-visiting nurses. Office staff schedule visits
+and handle problems during the day. Nurses follow their route and report progress.
+Patients track their own visit and ask the office questions.
+Out of scope: billing, clinical documentation or health records, and native iOS or Android
+apps. The mobile modules are responsive web pages.
+1.2 Build status
+1.3 Definitions
+Area Data Status
+Route Dashboard SQL Server (read-
+only) or mock
+Production data path exists;
+mock by default
+Auto Assignment, manual
+assignment, Nurse Schedule
+Mock only Working; no SQL Server writes
+Field Ops, nurse module, patient
+module
+Mock only, held in
+memory
+Demonstration: sign-in,
+movement, clock and
+notifications are simulated
+Term Meaning
+Hard rule A rule no score or approval can break
+1 / 15
+2. Overall description
+One Python (NiceGUI) server process serves every screen and holds all business logic. All
+scheduling is deterministic; no AI or machine learning is used.
+2.1 Modules
+Field Ops, the preview and the mobile modules exist only when USE_MOCK_DATA=true .
+Term Meaning
+Operational rule A rule an authorised override may relax within set
+limits
+Needs Review An appointment the automatic engine could not
+place
+Demo day The in-memory copy of today's visits used by Field
+Ops and the mobile modules
+ORS OpenRouteService, the driving route and travel
+time provider
+Module Address Users Purpose
+Route Dashboard / Office A nurse's confirmed visits and driving
+route
+Auto Assignment /assignment Office Bulk, single-nurse and manual
+assignment
+Nurse Schedule /calendar Office Daily timeline and weekly counts
+Field Ops /field-ops Office Problems, approvals and patient
+questions
+Mobile App
+preview
+/mobile Office Phone-sized preview and demo logins
+Nurse module /m/nurse Nurses Today's route and visit progress
+Patient module /m/patient Patients Own visit, nurse tracking, questions
+2 / 15
+2.2 User roles
+2.3 Operating environment
+Server: Python 3.11 to 3.13 on Windows, intended to run behind IIS with TLS and
+WebSocket forwarding.
+Office client: a current desktop browser.
+Nurse and patient client: a phone or tablet browser.
+Data: SQL Server (two read-only stored procedures) or a built-in fictional dataset.
+External services: OpenRouteService, OpenStreetMap map tiles, and Google Maps
+links.
+3. Office web modules
+Office staff plan the day in three screens that share one nurse roster and one store of
+confirmed assignments.
+3.1 Route Dashboard
+Role Capabilities
+Administrator Every function
+Supervisor Run and confirm assignments, confirm
+reassignments, approve overrides, act in Field Ops
+Scheduler Run and propose assignments, report
+unavailability, request overrides
+Viewer Read-only
+Nurse (mobile) Act only on visits assigned to that nurse
+Patient (mobile) See and ask about only their own visits
+ID The system shall
+FR-DASH-1 Let the user choose a speciality, nurse and date.
+Nurses with no recorded speciality match every
+speciality filter.
+3 / 15
+3.2 Auto Assignment
+ID The system shall
+FR-DASH-2 Show only confirmed visits, never proposed or
+under-review ones.
+FR-DASH-3 Plot patients on a map and group patients who
+share coordinates into one stop.
+FR-DASH-4 List patients with missing or invalid coordinates
+with a warning and never send them to routing.
+FR-DASH-5 Draw a real driving route from the nurse's saved
+location (mock data), the first patient, a manual
+point, the clinic or the browser's current location.
+FR-DASH-6 Offer an optimised visit order and label it
+optimised only when the provider succeeds.
+FR-DASH-7 Show driving distance and driving time only.
+FR-DASH-8 Open the route in Google Maps, split into parts
+when it exceeds the waypoint limit (default 9).
+FR-DASH-9 Keep list, map and timeline selection in step, and
+offer a Focus Map view.
+FR-DASH-10 Pick up visits confirmed elsewhere without a
+manual reload.
+ID The system shall
+FR-AUTO-1 Let the user pick a date and filter the appointment
+pool by speciality or service, without narrowing the
+eligible nurses.
+FR-AUTO-2 Produce for each appointment either a proposed
+nurse and time with reasons, or Needs Review with
+a reason.
+FR-AUTO-3 Show summary counts, a plan map, nurse workload,
+a "Why this nurse?" panel and a preview table.
+4 / 15
+3.3 Manual assignment
+ID The system shall
+FR-AUTO-4 Play an animated replay of the finished plan, which
+the user can skip.
+FR-AUTO-5 Save only on Confirm All, after re-checking every
+visit, and save all or nothing.
+FR-AUTO-6 Reject a repeated confirmation of the same plan.
+FR-AUTO-7 Offer Schedule This Nurse, which assigns and
+confirms one nurse's eligible visits in one click.
+FR-AUTO-8 Label travel times as simulated estimates when live
+routing is unavailable.
+FR-AUTO-9 Offer a demo reset that forgets all confirmed mock
+assignments.
+ID The system shall
+FR-MAN-1 Offer manual assignment on every Needs Review
+appointment, with a searchable list of all nurses
+and an editable start and end time.
+FR-MAN-2 Show a live pass or fail result for each rule in
+section 7.
+FR-MAN-3 Require a reason code and approver for any
+operational override, and a Supervisor or
+Administrator session to complete it.
+FR-MAN-4 Re-check on confirmation and store an audit entry
+with the reason, approver, role, time and
+overridden rules.
+FR-MAN-5 Exclude multi-nurse visits from single-nurse
+manual assignment.
+5 / 15
+3.4 Nurse Schedule
+4. Field Ops module
+Field Ops is the office view of the day in progress; moving a visit to another nurse always
+needs office approval.
+ID The system shall
+FR-CAL-1 Show a daily timeline per nurse with shifts, breaks,
+visits and free gaps, filterable by nurse and
+speciality.
+FR-CAL-2 Show a weekly table. It currently fills confirmed-
+visit counts for the selected date only.
+FR-CAL-3 Let a Supervisor or Administrator change the time
+of, or cancel, a visit confirmed through the system.
+Pre-existing visits are view-only.
+FR-CAL-4 Suggest a replacement nurse at the same time for
+a confirmed visit, and let a Supervisor or
+Administrator confirm it. If the suggestion has
+changed since it was shown, nothing is saved.
+ID The system shall
+FR-OPS-1 Notify the office of each new nurse problem and
+keep it listed until acknowledged, with the
+affected patients and their expected times.
+FR-OPS-2 Let the office request another nurse for any
+waiting patient, even when the delay still fits the
+patient's window.
+FR-OPS-3 Suggest a replacement automatically when a delay
+misses a patient's window or the nurse cannot
+continue.
+FR-OPS-4 Suggest the qualified nurse with the earliest
+feasible time, without offering two pending
+patients the same slot.
+6 / 15
+In the popup the system chooses the visit time: the one breaking the fewest rules, never
+earlier than booked. Field Ops changes are not written to the confirmed assignment
+store.
+5. Nurse mobile and tablet module
+A nurse signs in, follows today's route and records each step of each visit from a phone or
+tablet browser.
+ID The system shall
+FR-OPS-5 Let the office approve or dismiss each suggestion,
+re-checking the rules at approval.
+FR-OPS-6 Show a popup with the proposed nurse's route
+map and day schedule, with the new visit
+highlighted.
+FR-OPS-7 Let the office assign a different eligible nurse from
+the popup and see that nurse's route and schedule.
+FR-OPS-8 Offer nurses who break only operational rules,
+marked "needs override", and require a reason, an
+approver, and patient consent for a time outside
+the window.
+FR-OPS-9 Create a follow-up item to rebook when a patient is
+not available.
+FR-OPS-10 List patient questions and send the office reply to
+that patient.
+FR-OPS-11 Keep an activity log, including override reason,
+approver, role and broken rules.
+FR-OPS-12 Restrict approve, dismiss, acknowledge and reply
+to Supervisor and Administrator.
+FR-OPS-13 Allow the demo day to be reset.
+7 / 15
+A patient can be marked not available only while the nurse is on the way or has arrived.
+5.1 Sign-in and layout
+5.2 Route and visit steps
+visit status flow
+ID The system shall
+FR-NUR-1 Sign a nurse in with nurse ID and 4-digit PIN,
+without revealing which one was wrong.
+FR-NUR-2 Block an ID after 5 failed attempts from one
+address within 5 minutes.
+FR-NUR-3 Show one column on screens narrower than 768 px
+(map above the list), and map beside the list from
+768 px.
+FR-NUR-4 Use touch targets at least 44 px high and a light
+theme.
+ID The system shall
+FR-NUR-5 List today's visits in time order with patient name,
+time, service, address and status, and show them
+numbered on a map.
+FR-NUR-6 Show visits left, the demo time and any reported
+delay.
+8 / 15
+5.3 Exceptions
+6. Patient mobile and tablet module
+A patient sees only their own visit, and sees the nurse's position only while the nurse is
+travelling to them.
+ID The system shall
+FR-NUR-7 Offer only the next valid step on the current visit:
+Start journey, I have arrived, Start visit, Complete
+visit.
+FR-NUR-8 Allow one journey or visit at a time.
+FR-NUR-9 Open the destination in Google Maps, sending
+coordinates only.
+FR-NUR-10 Show a new expected time when it is later than the
+booked time.
+FR-NUR-11 Show notifications when visits are added to or
+removed from the nurse's day.
+ID The system shall
+FR-NUR-12 Let the nurse mark a patient not available while
+travelling or on arrival, with a reason: no answer,
+not at home, refused, or other.
+FR-NUR-13 Let the nurse report Traffic, Flat tyre, Vehicle
+breakdown, Road blocked or Other, with a delay of
+1 to 480 minutes and optional details up to 200
+characters.
+FR-NUR-14 Let the nurse declare they cannot continue, which
+stops their visit actions and asks the office to
+reassign.
+FR-NUR-15 Update expected times for the rest of the day after
+each step or delay, never earlier than booked.
+9 / 15
+Screens refresh about every 1.5 seconds when something changes.
+7. Business rules
+Safety rules can never be broken; operational rules can be broken only within set limits
+and with an audited approval.
+ID The system shall
+FR-PAT-1 Sign a patient in with patient reference and 4-digit
+PIN, with the same attempt limit as nurses.
+FR-PAT-2 Use the same phone and tablet layout rules as the
+nurse module.
+FR-PAT-3 Show visit status, service, nurse name, booked
+time, any later expected time and address.
+FR-PAT-4 Show the nurse's position and approximate
+minutes away only while the nurse is travelling to
+this patient.
+FR-PAT-5 Alert the patient to a reported problem, with the
+new expected time or the news that another nurse
+is being arranged.
+FR-PAT-6 Notify the patient when the nurse sets off or
+arrives, when the estimate slips by more than 10
+minutes, and when the nurse changes.
+FR-PAT-7 Tell the patient the office will contact them to
+rebook after a missed visit.
+FR-PAT-8 Let the patient send the office a question up to 300
+characters and show the reply.
+FR-PAT-9 Show the 8 most recent notifications inside the
+app. No SMS, email or push messages are sent.
+10 / 15
+7.1 Rules and override limits
+The automatic engine applies every rule above strictly. Field Ops also excludes a nurse
+who reported they cannot continue.
+Reason codes: Approved Overtime, Emergency Coverage, Staff Shortage, Nurse Agreed
+to Extra Shift, Supervisor Approved Schedule Extension, Patient Agreed to New Time,
+Other (explanation required).
+7.2 Automatic scheduling
+1. Emergency-priority requests go straight to Needs Review.
+2. Requests with no service mapping, no coordinates or a window shorter than the visit
+go to Needs Review.
+3. Team visits are placed first, in priority order. Single-nurse visits follow by priority
+(critical, high, medium, low), then fewest eligible nurses, then tightest window.
+Rule Type Most an override allows
+Verified qualification for the service Safety Never
+Nurse active and not on leave Safety Never
+No overlap with another visit Safety Never
+Nurse has a defined shift Safety Never
+Scheduled working day Operational Allowed
+Working hours Operational 60 minutes overtime
+Maximum working time (visits and
+driving)
+Operational 60 minutes over
+Patient's time window Operational 120 minutes outside, with patient
+consent
+Rest break Operational Allowed
+10-minute spare time and on-time
+arrival
+Operational 30 minutes late
+Single trip of 75 minutes or less Operational 120 minutes
+11 / 15
+4. Among eligible nurses, the lowest weighted score wins: added driving and distance,
+workload, idle time, detour, less a bonus for previous visits to the same patient.
+5. A chosen slot is reserved at once; a final pass in time order returns any now-infeasible
+visit to Needs Review.
+6. Nothing is saved until confirmation.
+The method is a repeatable heuristic and does not guarantee the best possible plan.
+7.3 Team visits, reassignment and conflicts
+A simultaneous team visit is confirmed with every required nurse or not at all.
+When a nurse is unavailable, only the affected confirmed visits get replacement
+proposals, and none is applied without confirmation. This service has no screen to
+report unavailability yet.
+After each confirmation the day is scanned for conflicts and findings are logged.
+8. Data and external interfaces
+Only confirmed assignments and their audit trail persist; the field day lives in memory and
+is lost on restart.
+8.1 Main records
+Record Key attributes Storage
+Nurse ID, name, verified qualifications, shift,
+breaks, working days, status, start
+location
+Mock data or SQL
+lookup
+Appointment request ID, patient, service, priority, time
+window, duration, location
+Mock data
+Service requirement Service, specialities, nurse count,
+staffing mode
+Mock data
+Confirmed assignment Request, nurse or team, start, end Local JSON file
+Audit entry Action, actor, role, reason, time Local JSON file
+Field visit Nurse, patient, times, window, status,
+expected arrival
+Memory
+12 / 15
+The demo dataset has 35 nurses, 133 unassigned referrals and 10 services (2 need two
+nurses), all in Islamabad.
+8.2 External interfaces
+9. Non-functional requirements
+Permissions are checked on the server, and patient identity is never sent to routing or
+map link providers.
+Record Key attributes Storage
+Proposal, problem report,
+patient query
+Subject, status, text, reply Memory
+Interface Use Data sent
+SQL Server Route Dashboard nurse and patient lookups,
+read-only
+Nurse ID and
+date
+OpenRouteService Routes, travel time matrix, order optimisation Coordinates only
+OpenStreetMap
+tiles
+Map background Map area viewed
+Google Maps links Navigation, on user click Coordinates only
+Browser geolocation Optional route start on the dashboard Not stored
+ID Area Requirement
+NFR-SEC-1 Security Office passwords are PBKDF2-SHA256 hashes,
+with failed attempts throttled.
+NFR-SEC-2 Security Running without office sign-in is allowed only on
+the local machine.
+NFR-SEC-3 Security Role checks run in the service layer, not only by
+disabling buttons.
+NFR-SEC-4 Security Keys and database credentials stay in server
+configuration. Security response headers are set.
+13 / 15
+The performance figures are single runs on a development machine, recorded in the
+project README before the current dataset.
+10. Limitations and production requirements
+The nurse and patient modules are a demonstration and are not ready for real patients.
+The items in the right column are proposed and not built.
+ID Area Requirement
+NFR-SEC-5 Security Mobile demo pages never run against real data.
+NFR-PRIV-1 Privacy Patient names, addresses and coordinates are not
+logged.
+NFR-PRIV-2 Privacy A nurse sees only their own visits; a patient sees
+only their own.
+NFR-REL-1 Reliability Confirmed assignments are written atomically with
+a version check and file lock.
+NFR-REL-2 Reliability A routing failure falls back to a labelled estimate or
+a visible warning.
+NFR-USE-1 Usability Office screens work on desktop and narrow
+widths; mobile modules work on phones and
+tablets.
+NFR-PERF-1 Performance Bulk planning of 40 requests for 20 nurses takes
+under 1 second (measured 77 ms).
+NFR-PERF-2 Performance Known limit: 1,000 requests for 250 nurses took
+about 56 seconds.
+NFR-TEST-1 Quality The automated tests pass before a change is
+accepted (277 passed, 2 skipped on December 8,
+2026).
+Today Needed for production
+PINs are derived from the ID and listed on
+the preview page
+Real accounts, secret credentials, reset and
+session expiry
+14 / 15
+Production also needs HTTPS, a least-privilege database login, a licensed map tile
+provider, a privacy review for external routing and a data retention policy.
+Today Needed for production
+With office sign-in enabled, /m also asks for
+an office login first
+Separate nurse and patient sign-in
+Nurse movement and clock are simulated Device GPS with consent, and real
+timestamps
+Notifications appear only inside the open
+app
+Push, SMS or email delivery
+Field day held in memory Database storage, history and audit
+Field Ops overrides recorded only in the
+activity log
+Durable, tamper-evident audit records
+Needs a network connection; web pages
+only
+Offline handling, and a decision on
+installable or native apps
+Team visits are not shown in the mobile
+modules
+Team visit support for nurses and patients
+No screen to report a nurse unavailable for
+part or all of a day
+Office screen that reports it and lists the
+affected visits
+Weekly calendar fills one day only Counts for all seven days
+Assignment features use mock data only SQL Server implementation of the
+assignment store
+Patient lookup returns no appointment ID,
+time or duration
+Updated stored procedure
+Default timezone is Europe/Dublin while
+demo data is Islamabad
+Confirm and set the deployment timezone
+15 / 15
+

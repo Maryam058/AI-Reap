@@ -13,6 +13,7 @@ namespace AiReap.Domain.Common;
 // AiGenerated counts as "awaiting human review", so a reviewer may decide on it directly.
 // Implemented/Verified are never set by a person: they're derived from approved downstream
 // tasks/tests (ArtifactService auto-promotion) and go through CanSystemPromote instead.
+// Retired (ADR-004) has no human edge in or out: only an approved retirement sets it (CanRetire), and it is final.
 public static class ArtifactStatusTransitions
 {
     private static readonly Dictionary<ArtifactStatus, ArtifactStatus[]> HumanTransitions = new()
@@ -36,8 +37,21 @@ public static class ArtifactStatusTransitions
         (from, to) is (ArtifactStatus.Approved, ArtifactStatus.Implemented) or (ArtifactStatus.Implemented, ArtifactStatus.Verified);
 
     // Content in one of these states has been signed off; editing it must not keep the sign-off.
-    public static bool IsApprovedOrLater(ArtifactStatus status) =>
-        status is ArtifactStatus.Approved or ArtifactStatus.Implemented or ArtifactStatus.Verified;
+    // Exposed as a collection too so EF queries can filter on it (Contains translates to IN).
+    public static readonly IReadOnlyList<ArtifactStatus> ApprovedOrLaterStatuses =
+        [ArtifactStatus.Approved, ArtifactStatus.Implemented, ArtifactStatus.Verified];
+
+    public static bool IsApprovedOrLater(ArtifactStatus status) => ApprovedOrLaterStatuses.Contains(status);
+
+    // Not part of the project's active requirements and work: a human "no" (Rejected) or a retired requirement
+    // (Retired). Every active scope - generation inputs, traceability, coverage, gates, comparison - leaves these out;
+    // their history and links stay. A collection too, so EF queries can filter on it (NOT IN).
+    public static readonly IReadOnlyList<ArtifactStatus> InactiveStatuses = [ArtifactStatus.Rejected, ArtifactStatus.Retired];
+
+    public static bool IsInactive(ArtifactStatus status) => status is ArtifactStatus.Rejected or ArtifactStatus.Retired;
+
+    // An approved retirement may retire anything still active; a rejected or retired artifact is not retired again.
+    public static bool CanRetire(ArtifactStatus from) => !IsInactive(from);
 
     public static void EnsureHumanTransition(ArtifactStatus from, ArtifactStatus to)
     {

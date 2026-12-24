@@ -1,3 +1,4 @@
+using AiReap.Application.RequirementSources;
 using System.Text;
 using AiReap.Application.Common;
 using AiReap.Application.Persistence;
@@ -51,6 +52,7 @@ public class RequirementQualityService : IRequirementQualityService
         var source = await _db.RequirementSources.FirstOrDefaultAsync(s => s.Id == requirementSourceId, cancellationToken)
             ?? throw new KeyNotFoundException($"RequirementSource {requirementSourceId} not found.");
         await _projectAccess.EnsureMemberAsync(source.ProjectId, cancellationToken);
+        SrsVersions.EnsureWholeSourceProcessingAllowed(source);
 
         var candidates = await _db.Artifacts
             .Where(a => a.RequirementSourceId == requirementSourceId &&
@@ -68,10 +70,10 @@ public class RequirementQualityService : IRequirementQualityService
         var sb = new StringBuilder();
         foreach (var artifact in candidates)
         {
-            sb.Append($"{artifact.Code}: {artifact.Title}\n{artifact.DataJson}\n\n");
+            sb.Append($"{artifact.Code}: {artifact.Title}\n{Artifacts.RequirementProvenanceFields.WithoutProvenance(artifact.DataJson)}\n\n");
         }
 
-        var (rawResponse, parsed) = await GenerationSupport.CallAiAndParseAsync<QualityAiResponse>(
+        var (rawResponse, parsed) = await GenerationSupport.CallAiAndParseLosslessAsync<QualityAiResponse>(
             _chatClient, _logger, "RequirementQualityAnalysis", source.Id.ToString(), SystemPrompt, sb.ToString(), cancellationToken,
             knownArtifactCodes: candidates.Select(a => a.Code));
 

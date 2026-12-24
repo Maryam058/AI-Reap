@@ -8,6 +8,8 @@ import { apiErrorText } from '../lib/errors';
 import {
   ARTIFACT_STATUS,
   ARTIFACT_TYPE_VALUES,
+  FUNCTIONAL_TEST_KINDS,
+  NON_FUNCTIONAL_TEST_KINDS,
   type AcceptanceCriterionData,
   type ApiSpecificationData,
   type ArtifactSummary,
@@ -18,9 +20,13 @@ import {
   type FunctionalRequirementData,
   type ImplementationTaskData,
   type NonFunctionalRequirementData,
+  type SuggestedRequirementData,
   type TestCaseData,
   type UserStoryData,
 } from '../api/types';
+
+// The server's NFR categories (AiVocabulary.NfrCategories).
+const NFR_CATEGORIES = ['Performance', 'Security', 'Availability', 'Scalability', 'Usability', 'Maintainability', 'Compliance', 'Observability'];
 
 interface Props {
   artifact: ArtifactSummary;
@@ -112,6 +118,15 @@ function TypeFields({
       const d = data as unknown as FunctionalRequirementData;
       return (
         <>
+          {(d.description != null || d.provenance) && (
+            <TextArea
+              label="Requirement"
+              hint={d.originalText ? 'The source’s own wording is kept separately and is not changed by this edit.' : undefined}
+              value={d.description ?? ''}
+              onChange={(v) => set('description', v)}
+              rows={3}
+            />
+          )}
           <TextField label="Actor" value={d.actor ?? ''} onChange={(v) => set('actor', v)} />
           <TextArea label="Preconditions" value={d.preconditions ?? ''} onChange={(v) => set('preconditions', v)} />
           <TextArea label="Inputs" value={d.inputs ?? ''} onChange={(v) => set('inputs', v)} />
@@ -131,8 +146,39 @@ function TypeFields({
             label="Target value"
             value={d.targetValue ?? ''}
             onChange={(v) => set('targetValue', v)}
-            hint="A target value here always stays marked as a proposed assumption (§10, server-enforced) until confirmed elsewhere - editing this text does not change that flag."
+            hint="Changing the target makes it a proposed assumption again, even if it was confirmed; another Business Analyst or Reviewer must confirm it (server-enforced)."
           />
+        </>
+      );
+    }
+    case ARTIFACT_TYPE_VALUES.SuggestedRequirement: {
+      // Only the suggested content is editable; why it was suggested and its evidence stay as the AI gave them.
+      const d = data as unknown as SuggestedRequirementData;
+      return (
+        <>
+          <TextArea label="Suggested requirement" value={d.description ?? ''} onChange={(v) => set('description', v)} rows={3} />
+          {d.requirementType === 'NonFunctional' ? (
+            <>
+              <label className="field">
+                <span className="field-label">Category</span>
+                <select className="select-input" value={d.category ?? ''} onChange={(e) => set('category', e.target.value || null)}>
+                  <option value="">Choose a category…</option>
+                  {NFR_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <TextField label="Proposed target" value={d.targetValue ?? ''} onChange={(v) => set('targetValue', v)}
+                hint="If accepted, the target is a proposed assumption until another Business Analyst or Reviewer confirms it." />
+            </>
+          ) : (
+            <>
+              <TextField label="Actor" value={d.actor ?? ''} onChange={(v) => set('actor', v)} />
+              <TextArea label="Expected result" value={d.expectedResult ?? ''} onChange={(v) => set('expectedResult', v)} />
+            </>
+          )}
         </>
       );
     }
@@ -261,11 +307,20 @@ function TypeFields({
           <label className="field">
             <span className="field-label">Kind</span>
             <select className="select-input" value={d.testKind ?? 'positive'} onChange={(e) => set('testKind', e.target.value)}>
-              <option value="positive">Positive</option>
-              <option value="negative">Negative</option>
-              <option value="boundary">Boundary</option>
-              <option value="permission">Permission</option>
-              <option value="validation">Validation</option>
+              <optgroup label="Functional">
+                {FUNCTIONAL_TEST_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {k[0].toUpperCase() + k.slice(1)}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Non-functional (quality)">
+                {NON_FUNCTIONAL_TEST_KINDS.map((k) => (
+                  <option key={k} value={k}>
+                    {k[0].toUpperCase() + k.slice(1)}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </label>
         </>
